@@ -55,6 +55,8 @@ interface ActionsPayload {
   toggles?: ToggleItem[];
   choices?: ChoicePickerItem[];
   inputs?: TextInputItem[];
+  allowCustom?: boolean;
+  customPlaceholder?: string;
   actions: ActionItem[];
 }
 
@@ -111,9 +113,27 @@ let armedDangerTimer: number | null = null;
 // Live Hover Inspector & Pinned All-Details state (mutated in-place for silky transitions)
 let allDetailsPinned = false;
 let activeInspectId: string | null = null;
+let inspectCustom = false;
 let lastInputWasKeyboard = false;
 let closeTimer: number | null = null;
 let currentEntries = new Map<string, RowEntry>();
+let customInputText = "";
+let customBusy = false;
+let customComposing = false;
+let errorSource: "action" | "custom" | null = null;
+let resultGeneration = 0;
+let currentCustomShortcutNum: number | undefined = undefined;
+
+function isChinesePayload(p: ActionsPayload): boolean {
+  const sample = [
+    p.heading,
+    p.summary ?? "",
+    ...p.actions.map((a) => `${a.label} ${a.sublabel ?? ""}`),
+  ].join(" ");
+  const hasHan = /[\u4e00-\u9fff]/.test(sample);
+  const hasKana = /[\u3040-\u30ff]/.test(sample);
+  return hasHan && !hasKana;
+}
 
 function clearHoverTimers() {
   if (closeTimer !== null) {
@@ -293,11 +313,12 @@ function syncInspectorUI() {
 
   // The inspector slot has a FIXED height (all items stacked in one grid cell, crossfaded),
   // so hovering never changes the card height -> no iframe resize -> no pointer feedback loop.
-  const showId = activeInspectId ?? defaultInspectId();
+  const showId = inspectCustom ? null : activeInspectId ?? defaultInspectId();
   if (inspector) {
     inspector.classList.toggle("is-hidden", allDetailsPinned);
     inspector.querySelectorAll<HTMLElement>(".al-insp-item").forEach((item) => {
-      item.classList.toggle("is-active", item.dataset.inspFor === showId);
+      const isCustomItem = item.dataset.inspCustom === "true";
+      item.classList.toggle("is-active", inspectCustom ? isCustomItem : !isCustomItem && item.dataset.inspFor === showId);
     });
   }
 
@@ -312,8 +333,13 @@ function syncInspectorUI() {
 
   root.querySelectorAll<HTMLButtonElement>(".al-row[data-action]").forEach((row) => {
     const id = row.dataset.action ?? "";
-    row.classList.toggle("is-inspected", activeInspectId !== null && id === activeInspectId);
+    row.classList.toggle("is-inspected", !inspectCustom && activeInspectId !== null && id === activeInspectId);
   });
+
+  const customRowEl = document.getElementById("al-custom-row");
+  if (customRowEl) {
+    customRowEl.classList.toggle("is-inspected", inspectCustom);
+  }
 }
 
 async function handleAction(action: ActionItem) {
@@ -321,6 +347,7 @@ async function handleAction(action: ActionItem) {
   if (!bridge.canMessage) {
     overflowOpen = false;
     errorText = "Messaging is unavailable on this surface.";
+    errorSource = "action";
     pendingFocusSelector = `button[data-action="${CSS.escape(action.id)}"]`;
     render();
     return;
@@ -330,6 +357,7 @@ async function handleAction(action: ActionItem) {
     const missingChoice = firstMissingRequiredChoice();
     if (missingChoice) {
       errorText = `Select an option for "${missingChoice.label}" before continuing.`;
+      errorSource = "action";
       pendingFocusSelector = `button[data-choice="${CSS.escape(missingChoice.id)}"]`;
       render();
       return;
@@ -337,6 +365,7 @@ async function handleAction(action: ActionItem) {
     const missingInput = firstMissingRequiredInput();
     if (missingInput) {
       errorText = `Enter a value for "${missingInput.label}" before continuing.`;
+      errorSource = "action";
       pendingFocusSelector = `input[data-text-input="${CSS.escape(missingInput.id)}"]`;
       render();
       return;
@@ -344,6 +373,7 @@ async function handleAction(action: ActionItem) {
   }
   if (toggles.length > 0 && requiresSelection(action) && activeToggleList().length === 0) {
     errorText = "Select at least one option above before continuing.";
+    errorSource = "action";
     pendingFocusSelector = "input[data-toggle]";
     render();
     return;
@@ -353,6 +383,7 @@ async function handleAction(action: ActionItem) {
   if (action.tone === "danger" && armedDangerId !== action.id) {
     clearArmedDanger(false);
     armedDangerId = action.id;
+    inspectCustom = false;
     activeInspectId = action.id;
     syncArmedUI();
     syncInspectorUI();
@@ -368,22 +399,71 @@ async function handleAction(action: ActionItem) {
   busy = true;
   busyActionId = action.id;
   errorText = "";
+  errorSource = null;
   render();
   try {
     await bridge.sendMessage(buildPrompt(action), Boolean(action.spawnNew));
     overflowOpen = false;
     allDetailsPinned = false;
     activeInspectId = null;
+    inspectCustom = false;
     dispatched = { label: action.label, spawnNew: action.spawnNew };
     pendingFocusSelector = "#reset-dispatch";
     announceStatus(`Sent${action.spawnNew ? " to new thread" : ""}: ${action.label}`);
   } catch (err: any) {
     errorText = err?.message ? String(err.message) : "Failed to send action.";
+    errorSource = "action";
     pendingFocusSelector = `button[data-action="${CSS.escape(action.id)}"]`;
   } finally {
     busy = false;
     busyActionId = null;
     render();
+  }
+}
+
+async function handleCustomSubmit() {
+  if (customComposing) return;
+  const text = customInputText.trim();
+  if (!text || !bridge || busy) return;
+  if (!bridge.canMessage) {
+    errorText = "Messaging is unavailable on this surface.";
+    errorSource = "custom";
+    pendingFocusSelector = "#al-custom-input";
+    render();
+    return;
+  }
+
+  const gen = resultGeneration;
+  clearArmedDanger(false);
+  clearHoverTimers();
+  busy = true;
+  customBusy = true;
+  errorText = "";
+  errorSource = null;
+  render();
+  try {
+    await bridge.sendMessage(text, false);
+    if (gen !== resultGeneration) return;
+    customInputText = "";
+    overflowOpen = false;
+    allDetailsPinned = false;
+    activeInspectId = null;
+    inspectCustom = false;
+    const isZh = payload ? isChinesePayload(payload) : false;
+    dispatched = { label: isZh ? "自定义回复" : "Custom reply" };
+    pendingFocusSelector = "#reset-dispatch";
+    announceStatus(isZh ? "已发送自定义回复" : "Custom reply sent");
+  } catch (err: any) {
+    if (gen !== resultGeneration) return;
+    errorText = err?.message ? String(err.message) : "Failed to send custom reply.";
+    errorSource = "custom";
+    pendingFocusSelector = "#al-custom-input";
+  } finally {
+    if (gen === resultGeneration) {
+      busy = false;
+      customBusy = false;
+      render();
+    }
   }
 }
 
@@ -492,6 +572,7 @@ function renderCommandRow(
 
 function render() {
   clearHoverTimers();
+  customComposing = false;
   currentEntries = new Map();
 
   if (!payload) {
@@ -711,10 +792,66 @@ function render() {
           </button>`
         : "";
 
+    const allowCustom = payload.allowCustom !== false;
+    const isZh = isChinesePayload(payload);
+    const messagingUnavailable = Boolean(bridge && !bridge.canMessage);
+    const customDisabled = busy || messagingUnavailable;
+    currentCustomShortcutNum =
+      allowCustom && !messagingUnavailable && overflowRows.length === 0 && visibleRows.length < 9
+        ? visibleRows.length + 1
+        : undefined;
+    const isSendingCustom = busy && customBusy;
+    const customPlaceholder = messagingUnavailable
+      ? isZh
+        ? "当前视图不支持直接发送消息"
+        : "Messaging is unavailable on this surface"
+      : payload.customPlaceholder ||
+        (isApproval
+          ? isZh
+            ? "或直接输入补充要求 / 修改意见，按 Enter 发送…"
+            : "Or type feedback / adjustments, press Enter…"
+          : isZh
+          ? "自定义输入其他想法，按 Enter 发送…"
+          : "Type a custom reply, press Enter…");
+    const customAriaLabel = isZh ? "自定义回复" : "Custom reply";
+    const sendLabel = isZh ? "发送自定义回复 (Enter)" : "Send custom reply (Enter)";
+    const customLeadingHtml = isSendingCustom
+      ? `<span class="al-row-lead">${ICONS.statusRunning}</span>`
+      : currentCustomShortcutNum
+      ? `<kbd class="al-kbd al-row-kbd al-custom-kbd" aria-hidden="true">${currentCustomShortcutNum}</kbd>`
+      : `<span class="al-row-lead" aria-hidden="true">${ICONS.edit}</span>`;
+    const customRowHtml = allowCustom
+      ? `<div class="al-custom-row${isSendingCustom ? " is-sending" : ""}${
+          customInputText.trim() && !messagingUnavailable ? " has-value" : ""
+        }" id="al-custom-row" data-custom-row="true">
+          ${customLeadingHtml}
+          <input
+            id="al-custom-input"
+            type="text"
+            class="al-custom-input"
+            value="${esc(customInputText)}"
+            placeholder="${esc(customPlaceholder)}"
+            aria-label="${esc(customAriaLabel)}"
+            maxlength="1000"
+            autocomplete="off"
+            ${customDisabled ? "disabled" : ""}
+          />
+          <button
+            type="button"
+            id="al-custom-send"
+            class="al-custom-send"
+            aria-label="${esc(sendLabel)}"
+            title="${esc(sendLabel)}"
+            ${customDisabled || customComposing || !customInputText.trim() ? "disabled" : ""}
+          >${isSendingCustom ? ICONS.statusRunning : ICONS.arrowRight}</button>
+        </div>`
+      : "";
+
     bodyHtml = `<div class="al-list" role="group" aria-label="Suggested actions">
       ${visibleHtml}
       ${overflowRowsHtml}
       ${overflowToggleHtml}
+      ${customRowHtml}
     </div>`;
 
     if (canInspect) {
@@ -750,8 +887,24 @@ function render() {
           )}">${kbdHtml}<div class="al-insp-body">${lines.join("")}</div></div>`;
         })
         .join("");
+      const customWhy = isZh
+        ? "预设选项不完全匹配想法时，直接在此输入更快捷，无需切回底部聊天框。"
+        : "Fastest way to reply when none of the preset options match what you want.";
+      const customWhat = isZh
+        ? "按 Enter 或点击右侧箭头发送你的自定义消息（中文输入法选词不会误触发）。"
+        : "Press Enter or click the send arrow to send your custom message directly.";
+      const customInspKbd = currentCustomShortcutNum
+        ? `<kbd class="al-kbd al-insp-kbd">${currentCustomShortcutNum}</kbd>`
+        : "";
+      const customInspHtml = allowCustom
+        ? `<div class="al-insp-item" data-insp-custom="true">${customInspKbd}<div class="al-insp-body"><div class="al-insp-line"><span class="al-why-pill">Why</span><span class="al-why-copy">${esc(
+            customWhy
+          )}</span></div><div class="al-insp-line is-what"><span class="al-what-pill">What</span><span class="al-why-copy">${esc(
+            customWhat
+          )}</span></div></div></div>`
+        : "";
       // aria-hidden: screen readers already get full text via aria-describedby on each row.
-      inspectorHtml = `<div class="al-inspector" id="al-inspector" aria-hidden="true"><div class="al-insp-stack">${items}</div></div>`;
+      inspectorHtml = `<div class="al-inspector" id="al-inspector" aria-hidden="true"><div class="al-insp-stack">${items}${customInspHtml}</div></div>`;
     }
   }
 
@@ -948,8 +1101,20 @@ function render() {
         window.clearTimeout(closeTimer);
         closeTimer = null;
       }
-      if (activeInspectId === id) return;
+      if (!inspectCustom && activeInspectId === id) return;
+      inspectCustom = false;
       activeInspectId = id;
+      syncInspectorUI();
+    };
+
+    const setInspectCustom = () => {
+      if (closeTimer !== null) {
+        window.clearTimeout(closeTimer);
+        closeTimer = null;
+      }
+      if (inspectCustom) return;
+      inspectCustom = true;
+      activeInspectId = null;
       syncInspectorUI();
     };
 
@@ -965,6 +1130,15 @@ function render() {
       });
     });
 
+    const customRowForInsp = document.getElementById("al-custom-row");
+    customRowForInsp?.addEventListener("pointerenter", (e) => {
+      if (e.pointerType === "touch") return;
+      setInspectCustom();
+    });
+    customRowForInsp?.addEventListener("focusin", () => {
+      setInspectCustom();
+    });
+
     cardEl.addEventListener("pointerleave", (e) => {
       if (e.pointerType === "touch") return;
       if (closeTimer !== null) window.clearTimeout(closeTimer);
@@ -973,6 +1147,7 @@ function render() {
         closeTimer = null;
         if (!cardEl.contains(document.activeElement) || !lastInputWasKeyboard) {
           activeInspectId = null;
+          inspectCustom = false;
           syncInspectorUI();
         }
       }, 180);
@@ -983,6 +1158,7 @@ function render() {
       if (!next || !cardEl.contains(next)) {
         if (!cardEl.matches(":hover")) {
           activeInspectId = null;
+          inspectCustom = false;
           syncInspectorUI();
         }
       }
@@ -1010,19 +1186,116 @@ function render() {
     render();
   });
 
-  // ArrowUp / ArrowDown / Home / End navigation across flush command rows
+  // ArrowUp / ArrowDown / Home / End navigation across flush command rows + custom input row
   const rowBtns = Array.from(root.querySelectorAll<HTMLButtonElement>(".al-list .al-row:not(:disabled)"));
+  const customRow = document.getElementById("al-custom-row");
+  const customInput = document.getElementById("al-custom-input") as HTMLInputElement | null;
+  const customSend = document.getElementById("al-custom-send") as HTMLButtonElement | null;
+
+  customRow?.addEventListener("click", (e) => {
+    const target = e.target as HTMLElement | null;
+    if (target && (target.closest("#al-custom-send") || target === customInput)) return;
+    if (customInput && !customInput.disabled) customInput.focus();
+  });
+
+  const syncCustomControls = () => {
+    const unavailable = Boolean(bridge && !bridge.canMessage);
+    const hasVal = customInputText.trim().length > 0 && !unavailable;
+    customRow?.classList.toggle("has-value", hasVal);
+    if (customSend) customSend.disabled = busy || unavailable || customComposing || !hasVal;
+  };
+
+  customInput?.addEventListener("compositionstart", () => {
+    customComposing = true;
+    if (customSend) customSend.disabled = true;
+  });
+
+  customInput?.addEventListener("compositionend", () => {
+    customComposing = false;
+    customInputText = customInput.value;
+    syncCustomControls();
+  });
+
+  customInput?.addEventListener("input", () => {
+    customInputText = customInput.value;
+    syncCustomControls();
+    if (errorSource === "custom") {
+      const errEl = root.querySelector(".al-error");
+      if (errEl) errEl.remove();
+      errorText = "";
+      errorSource = null;
+    }
+  });
+
+  customInput?.addEventListener("keydown", (e) => {
+    if (customComposing || e.isComposing || e.keyCode === 229) return;
+    if (e.key === "Enter") {
+      e.preventDefault();
+      e.stopPropagation();
+      void handleCustomSubmit();
+      return;
+    }
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      if (armedDangerId !== null) clearArmedDanger(true);
+      inspectCustom = false;
+      activeInspectId = null;
+      syncInspectorUI();
+      const fallbackFocus = rowBtns[0] ?? root.querySelector<HTMLElement>(".al-card");
+      if (fallbackFocus) fallbackFocus.focus();
+      else customInput.blur();
+      return;
+    }
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    if (e.key === "ArrowUp" && rowBtns.length > 0) {
+      e.preventDefault();
+      rowBtns[rowBtns.length - 1]?.focus();
+      return;
+    }
+    if (e.key === "ArrowDown" && rowBtns.length > 0) {
+      e.preventDefault();
+      rowBtns[0]?.focus();
+      return;
+    }
+  });
+
+  customSend?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    void handleCustomSubmit();
+  });
+
   rowBtns.forEach((btn, idx) => {
     btn.addEventListener("keydown", (e) => {
-      if (rowBtns.length < 2) return;
-      let next = -1;
-      if (e.key === "ArrowDown") next = (idx + 1) % rowBtns.length;
-      else if (e.key === "ArrowUp") next = (idx - 1 + rowBtns.length) % rowBtns.length;
-      else if (e.key === "Home") next = 0;
-      else if (e.key === "End") next = rowBtns.length - 1;
-      if (next >= 0) {
+      const canFocusCustom = Boolean(customInput && !customInput.disabled);
+      if (rowBtns.length < 2 && !canFocusCustom) return;
+      if (e.key === "ArrowDown") {
         e.preventDefault();
-        rowBtns[next]?.focus();
+        if (idx === rowBtns.length - 1 && canFocusCustom) {
+          customInput!.focus();
+        } else {
+          rowBtns[(idx + 1) % rowBtns.length]?.focus();
+        }
+        return;
+      }
+      if (e.key === "ArrowUp") {
+        e.preventDefault();
+        if (idx === 0 && canFocusCustom) {
+          customInput!.focus();
+        } else {
+          rowBtns[(idx - 1 + rowBtns.length) % rowBtns.length]?.focus();
+        }
+        return;
+      }
+      if (e.key === "Home") {
+        e.preventDefault();
+        rowBtns[0]?.focus();
+        return;
+      }
+      if (e.key === "End") {
+        e.preventDefault();
+        if (canFocusCustom) customInput!.focus();
+        else rowBtns[rowBtns.length - 1]?.focus();
       }
     });
   });
@@ -1117,6 +1390,16 @@ document.addEventListener("keydown", (e) => {
         render();
       }
       void handleAction(matchedEntry.action);
+      return;
+    }
+    if (currentCustomShortcutNum === num) {
+      const inp = document.getElementById("al-custom-input") as HTMLInputElement | null;
+      if (inp && !inp.disabled) {
+        e.preventDefault();
+        inp.focus();
+        const len = inp.value.length;
+        inp.setSelectionRange(len, len);
+      }
     }
     return;
   }
@@ -1155,11 +1438,18 @@ bridge = await connectDeckApp("Action Launchpad", {
     for (const inp of payload.inputs ?? []) {
       inputState.set(inp.id, inp.value ?? "");
     }
+    resultGeneration += 1;
     clearArmedDanger(false);
     dispatched = null;
     overflowOpen = false;
     allDetailsPinned = false;
     activeInspectId = null;
+    inspectCustom = false;
+    customInputText = "";
+    customBusy = false;
+    customComposing = false;
+    errorSource = null;
+    currentCustomShortcutNum = undefined;
     busy = false;
     busyActionId = null;
     errorText = "";

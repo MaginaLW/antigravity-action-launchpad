@@ -142,6 +142,9 @@ export const ICONS = {
   chevronDown: svgIcon(
     `<path d="m4.5 6.25 3.5 3.5 3.5-3.5"/>`
   ),
+  edit: svgIcon(
+    `<path d="M11.25 2.75a1.5 1.5 0 0 1 2.12 2.12L6.25 12l-3 .75.75-3 7.25-7Z"/>`
+  ),
   statusRunning: svgIcon(
     `<path d="M8 2.5A5.5 5.5 0 1 1 2.5 8"/>`,
     14,

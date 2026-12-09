@@ -1139,6 +1139,106 @@ body.inline-mode {
   transform: rotate(180deg);
 }
 
+/* Built-in Codex-style Inline Custom Reply Row */
+.al-custom-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 35px;
+  padding: 6px 11px;
+  border-top: 1px solid color-mix(in srgb, var(--bd) 55%, transparent);
+  background: transparent;
+  cursor: text;
+  transition: background-color var(--t-fast), box-shadow var(--t-fast);
+}
+
+.al-custom-row:hover,
+.al-custom-row.is-inspected {
+  background: color-mix(in srgb, var(--fg) 3.2%, transparent);
+}
+
+.al-custom-row:focus-within {
+  background: color-mix(in srgb, var(--ink-primary) 5%, transparent);
+  box-shadow: inset 2px 0 0 var(--signal-primary);
+}
+
+.al-custom-row:focus-within .al-custom-kbd,
+.al-custom-row.has-value .al-custom-kbd {
+  border-color: var(--signal-primary);
+  color: var(--fg);
+}
+
+.al-custom-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  caret-color: var(--signal-primary);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  line-height: 1.35;
+  outline: none;
+}
+
+.al-custom-input::placeholder {
+  color: var(--fg-muted);
+  opacity: 0.85;
+}
+
+.al-custom-input:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.al-custom-send {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: var(--r-xs);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--fg-muted);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color var(--t-fast), border-color var(--t-fast), color var(--t-fast), opacity var(--t-fast);
+}
+
+.al-custom-send:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.al-custom-row.has-value .al-custom-send:not(:disabled) {
+  background: var(--ink-primary);
+  border-color: var(--ink-primary);
+  color: var(--ink-primary-fg);
+  opacity: 1;
+}
+
+.al-custom-send:focus-visible {
+  outline: 2px solid var(--signal-primary);
+  outline-offset: 1px;
+}
+
+@media (forced-colors: active) {
+  .al-custom-row:focus-within {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+
+  .al-custom-send:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 1px;
+  }
+}
+
 /* Fixed-height crossfading Decision Inspector (Why + What): every item shares ONE grid cell, so the
    slot stays constant height and hovering never resizes the iframe or flickers. */
 .al-inspector {

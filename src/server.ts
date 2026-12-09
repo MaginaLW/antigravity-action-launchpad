@@ -228,6 +228,16 @@ registerAppTool(
         .describe(
           "Optional lightweight A2UI-inspired short text fields (1-2 max, e.g. branch name, custom note, tag) attached to primary actions (or actions with appliesToggles: true). Never use for passwords or secrets."
         ),
+      allowCustom: z
+        .boolean()
+        .optional()
+        .describe(
+          "Show the built-in Codex-style inline custom reply row at the bottom of the list (default true). Set false only for strictly closed choices."
+        ),
+      customPlaceholder: z
+        .string()
+        .optional()
+        .describe("Optional placeholder override for the built-in inline custom reply input."),
       actions: z
         .array(
           z.object({
@@ -312,6 +322,8 @@ registerAppTool(
       toggles: (args.toggles ?? []).map((t) => ({ ...t, label: cleanText(t.label) || t.id })),
       choices,
       inputs,
+      allowCustom: args.allowCustom !== false,
+      ...(cleanText(args.customPlaceholder) ? { customPlaceholder: cleanText(args.customPlaceholder) } : {}),
       actions,
     };
     const text = hostSupportsUi()

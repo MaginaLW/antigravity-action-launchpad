@@ -63,9 +63,12 @@ if (
   !content.text.includes("al-choices") ||
   !content.text.includes("al-chip-group") ||
   !content.text.includes("al-inputs") ||
-  !content.text.includes("al-input")
+  !content.text.includes("al-input") ||
+  !content.text.includes("al-custom-row") ||
+  !content.text.includes("al-custom-input") ||
+  !content.text.includes("al-custom-send")
 ) {
-  throw new Error("Built actions.html is missing Flush Command List, ChoicePicker, TextInput, or Live Inspector hooks");
+  throw new Error("Built actions.html is missing Flush Command List, ChoicePicker, TextInput, CustomReply, or Live Inspector hooks");
 }
 console.log(`  OK resource ${resources[0].uri} (${(content.text.length / 1024).toFixed(1)} KB, ${content.mimeType})`);
 
@@ -161,10 +164,30 @@ console.log("  OK deck_actions supports choices, inputs (sanitization/maxLength)
 
 const emptyCheck = await client.callTool({ name: "deck_actions", arguments: {} });
 const uiText = emptyCheck.content?.[0]?.text ?? "";
-if (emptyCheck.isError || !uiText.startsWith("Rendered inline Action Launchpad (pills):")) {
+if (
+  emptyCheck.isError ||
+  !uiText.startsWith("Rendered inline Action Launchpad (pills):") ||
+  emptyCheck.structuredContent?.allowCustom !== true
+) {
   throw new Error(`UI-capable deck_actions({}) failed: ${JSON.stringify(emptyCheck)}`);
 }
 console.log(`  OK UI-capable host deck_actions({}) -> ${uiText}`);
+
+const customOptsCheck = await client.callTool({
+  name: "deck_actions",
+  arguments: {
+    allowCustom: false,
+    customPlaceholder: "Custom note",
+  },
+});
+if (
+  customOptsCheck.isError ||
+  customOptsCheck.structuredContent?.allowCustom !== false ||
+  customOptsCheck.structuredContent?.customPlaceholder !== "Custom note"
+) {
+  throw new Error(`deck_actions allowCustom/customPlaceholder check failed: ${JSON.stringify(customOptsCheck)}`);
+}
+console.log("  OK deck_actions supports allowCustom and customPlaceholder");
 
 await client.close();
 
