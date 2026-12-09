@@ -148,7 +148,7 @@ registerAppTool(
   {
     title: "Action Launchpad",
     description:
-      "Render an inline Flush Command List Action Launchpad card (single-line flush rows with title + inline subtitle + zero-jump live hover What/Why inspector + optional checkboxes or Propose-Then-Apply approval gate) at the BOTTOM of your response. Match the user's current conversation language across all fields (heading, label, sublabel, hint, why, prompt). On each active action, provide a crisp `label`, a concise `sublabel` (shown inline on the row), `hint` (what choosing it will do), and `why` (why to pick it in this situation / tradeoff). Avoid raw markdown backticks unless naming an exact key or command. CRITICAL PLACEMENT RULE: Antigravity renders tool UIs chronologically. You MUST write your ENTIRE visible answer (summary, tables, verification, and details) in the assistant text of the SAME step BEFORE calling deck_actions — NEVER call deck_actions with empty assistant text and write your report afterward (that puts the card at the top). After deck_actions returns, if you already wrote your complete answer before calling this tool, do NOT repeat prose or append any extra footer — end immediately or with at most one ultra-short closing line so the card stays anchored at the bottom.",
+      "Render an inline Flush Command List Action Launchpad card (single-line flush rows with title + inline subtitle + zero-jump live hover What/Why inspector + optional checkboxes or Propose-Then-Apply approval gate) at the BOTTOM of your response. Match the user's current conversation language across all fields (heading, label, sublabel, hint, why, prompt). On each active action, provide a crisp `label`, a concise `sublabel` (shown inline on the row), `hint` (what choosing it will do), and `why` (why to pick it in this situation / tradeoff). Avoid raw markdown backticks unless naming an exact key or command. CRITICAL PLACEMENT RULE: Antigravity renders tool UIs chronologically. You MUST write your ENTIRE visible answer (summary, tables, verification, and details) in the assistant text of the SAME step BEFORE calling deck_actions — NEVER call deck_actions with empty assistant text and write your report afterward (that puts the card at the top). After deck_actions returns, if you already wrote your complete answer before calling this tool, do NOT repeat prose, tables, or an extra footer — reply with ONLY one ultra-short non-empty closing line (never emit an empty response, which causes a model output error) so the card stays anchored at the bottom.",
     annotations: { readOnlyHint: true },
     inputSchema: {
       mode: z
@@ -327,7 +327,7 @@ registerAppTool(
       actions,
     };
     const text = hostSupportsUi()
-      ? `Rendered inline Action Launchpad (${mode}): ${actions.map((a) => a.label).join(" | ")}. If you already wrote your complete answer before calling this tool, do not repeat prose or append any extra footer — end the turn immediately (or with at most one ultra-short closing line) so the card stays anchored at the bottom.`
+      ? `Rendered inline Action Launchpad (${mode}): ${actions.map((a) => a.label).join(" | ")}. If you already wrote your complete answer before calling this tool, do not repeat prose or append any extra footer — emit ONLY one ultra-short non-empty closing line (never leave the reply empty) so the card stays anchored at the bottom.`
       : formatPlainTextFallback(payload);
     return {
       content: [
