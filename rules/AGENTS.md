@@ -1,16 +1,20 @@
 # Antigravity Action Launchpad — Inline Chat UI Rules
 
-## Inline Action Launchpad (`*_deck` -> `deck_actions`, e.g. `antigravity-action-launchpad_deck` or `antigravity-deck_deck`)
-- **Proactive follow-up pills (default ON for every completed turn):** ALWAYS call `deck_actions` at the end of **every** completed task, build, fix, review, research report, status check, explanation, or proposal — **even when only 1 concrete follow-up action exists** (pair it with a quiet `Wrap Up` ghost exit) — and before destructive/high-stakes actions (deploy, send, delete, migration, restart) so the user can click a row (or press `1`–`3` / `Enter`) instead of typing a follow-up manually.
-- **`Next:` invariant:** Never emit a `Next: Reply go ...` follow-up line without rendering a matching clickable `deck_actions` card directly above it.
-- **When to skip (narrow list only):** Skip `deck_actions` ONLY on pure 1-line acknowledgments ("thanks", "ok"), trivial standalone factual Q&A with zero next step, or interim waiting updates while paused on a background task, timer, or user login.
-- **Flush Command List & decision rationale (`label` + `sublabel` + `hint` + `why`):**
-  - Each active action renders as a **flush, single-line command row** (never nested boxes): give it a crisp title (`label`, 3–5 words, e.g. `Run unit test suite`) paired with a short muted inline scope cue (`sublabel`, 3–6 words, e.g. `Verify changed auth modules`), plus an optional short trust `badge` (`Read-only`, `Dry-run`) when helpful. Use at most 3 visible active rows (`primary` / `neutral` / `danger`) plus an optional quiet header exit (`tone: "ghost"`, e.g. `Wrap Up`); 4th+ active actions fold cleanly into a flush `+N more options` row.
-  - **Always include both `hint` and `why` on active actions:**
-    - `hint`: 1 concise plain-English sentence explaining **what** choosing this option will do, change, or verify.
-    - `why`: 1 concise plain-English sentence explaining **why** you'd pick it right now (its benefit, tradeoff, or the situation where it's the smartest move).
-    `why` and `hint` both appear cleanly in the fixed-height bottom Decision Inspector on hover/focus (defaulting to the primary row, keeping rows ultra-compact 1-line at rest) and expand inline under every row when `Details` / `d` is pinned.
-  - Omit `summary` on routine 2–3 option suggestion cards so the card stays sleek inside chat; include `summary`, `toggles`, `choices` (A2UI-inspired single-select segmented controls or multi-select chips), and `inputs` (1–2 lightweight short text fields, never for secrets) only for parameter pickers, multi-option checklists, or Propose-Then-Apply approval gates.
-- **Bottom placement (strict 2-step order — never put the card at the top):** Antigravity renders tool UIs chronologically.
-  1. **Step A (prose + tool call together):** Write your **ENTIRE** visible answer (explanation, tables, verification, and file links) in the assistant text of the **same** turn step right before invoking `deck_actions`. **NEVER** invoke `deck_actions` with empty assistant text and write your report afterward — that renders the card at the top above your answer.
-  2. **Step B (minimal closing after tool returns):** Once `deck_actions` returns, emit **only** a minimal closing line (zero prose, zero summary, zero tables below the card) so the clickable card stays anchored at the bottom of your response.
+## Inline Action Launchpad (`*_deck` -> `deck_actions`, e.g. `antigravity-action-launchpad_deck`)
+
+- **Top-level main agent only (strict isolation):** ONLY the top-level main agent may call `deck_actions`. Subagents and Swarm workers MUST NEVER call `deck_actions`.
+- **Proactive follow-up pills & mandatory high-stakes approval gates (default ON):** By default, proactively call `deck_actions` at the end of almost every completed turn that has any reasonable next step — including code edits/fixes, research/Q&A analysis, design discussions, reviews, debugging, status checks, or proposals — surfacing 2–3 high-relevance follow-up actions (even when only 1 concrete next step exists, pair it with a quiet `tone: "ghost"` exit option) so the user can continue with a single click or `1`–`3` / `Enter` instead of typing. **ALWAYS** call `deck_actions` with `mode: "approval"` (`summary`, `risk`, `targets`) *before* destructive or high-stakes actions (deploy, delete, external send, migration, restart).
+- **Narrow skip list only:** Skip `deck_actions` ONLY for:
+  1. Pure acknowledgments / pleasantries (e.g., "谢谢", "好的", "thanks", "ok");
+  2. Interim status updates while waiting on a background task, timer, or user login;
+  3. Fully concluded turns with genuinely zero meaningful next step.
+- **Conversation-language adaptive copy:** Always match the user's current conversation language across all visible fields (`heading`, `label`, `sublabel`, `hint`, `why`, and `prompt`) — use concise, natural Chinese in Chinese conversations and English in English conversations.
+- **Slim mode by default (compact pills):**
+  - For routine follow-ups, keep the card in **Slim mode**: provide 2–3 crisp single-line action rows (`primary` / `neutral` / `danger`) plus an optional quiet `tone: "ghost"` header exit (e.g., `先到这里` / `Wrap Up`).
+  - Omit `summary`, `choices`, `inputs`, and `toggles` on routine follow-up cards.
+  - Enable parameter controls (`choices`, `inputs`, `toggles`) or `mode: "approval"` (`summary`, `risk`, `targets`) ONLY when multi-parameter selection or a high-risk Propose-Then-Apply approval gate is genuinely needed.
+  - **Every active action MUST include concise `label`, `sublabel`, `hint` (what it does), and `why` (why pick it now / tradeoff)** so the fixed-height hover Decision Inspector stays informative while rows remain 1-line at rest.
+  - **Privacy & security redline:** NEVER place secrets, credentials, tokens, or sensitive details from protected repositories into any `deck_actions` field.
+- **Bottom placement (strict 2-step order — never place the card at the top):** Antigravity renders tool UIs chronologically.
+  1. **Step A (complete prose + tool call together):** Write your **ENTIRE** visible answer (explanation, tables, verification, file links) in the assistant text of the **same** turn step right before calling `deck_actions`. NEVER invoke `deck_actions` with empty assistant text and write the main reply afterward.
+  2. **Step B (no redundant prose or footer after return):** Once `deck_actions` returns, if your complete answer is already above the card, do NOT repeat prose, add tables/summaries, or append any extra footer — end immediately or with at most one ultra-short closing line so the card stays anchored at the bottom.

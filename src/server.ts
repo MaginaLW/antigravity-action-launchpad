@@ -148,7 +148,7 @@ registerAppTool(
   {
     title: "Action Launchpad",
     description:
-      "Render an inline Flush Command List Action Launchpad card (single-line flush rows with title + inline subtitle + zero-jump live hover What/Why inspector + optional checkboxes or Propose-Then-Apply approval gate) at the BOTTOM of your response. On each active action, provide a crisp `label` (3-5 words), a concise `sublabel` (3-6 words shown inline on the row), `hint` (what choosing it will do), and `why` (why to pick it in this situation / tradeoff). Avoid raw markdown backticks unless naming an exact key or command. CRITICAL PLACEMENT RULE: Antigravity renders tool UIs chronologically. You MUST write your ENTIRE visible answer (summary, tables, verification, and details) in the assistant text of the SAME step BEFORE calling deck_actions — NEVER call deck_actions with empty assistant text and write your report afterward (that puts the card at the top). After deck_actions returns, end with ONLY the minimal 1-line Next:/Skills: footer.",
+      "Render an inline Flush Command List Action Launchpad card (single-line flush rows with title + inline subtitle + zero-jump live hover What/Why inspector + optional checkboxes or Propose-Then-Apply approval gate) at the BOTTOM of your response. Match the user's current conversation language across all fields (heading, label, sublabel, hint, why, prompt). On each active action, provide a crisp `label`, a concise `sublabel` (shown inline on the row), `hint` (what choosing it will do), and `why` (why to pick it in this situation / tradeoff). Avoid raw markdown backticks unless naming an exact key or command. CRITICAL PLACEMENT RULE: Antigravity renders tool UIs chronologically. You MUST write your ENTIRE visible answer (summary, tables, verification, and details) in the assistant text of the SAME step BEFORE calling deck_actions — NEVER call deck_actions with empty assistant text and write your report afterward (that puts the card at the top). After deck_actions returns, if you already wrote your complete answer before calling this tool, do NOT repeat prose or append any extra footer — end immediately or with at most one ultra-short closing line so the card stays anchored at the bottom.",
     annotations: { readOnlyHint: true },
     inputSchema: {
       mode: z
@@ -253,7 +253,7 @@ registerAppTool(
               .string()
               .optional()
               .describe(
-                "What choosing this option will do, change, or verify (1 concise plain-English sentence shown in the live hover Decision Inspector)."
+                "What choosing this option will do, change, or verify (1 concise sentence in the current conversation's language shown in the live hover Decision Inspector)."
               ),
             why: z
               .string()
@@ -315,7 +315,7 @@ registerAppTool(
       actions,
     };
     const text = hostSupportsUi()
-      ? `Rendered inline Action Launchpad (${mode}): ${actions.map((a) => a.label).join(" | ")}. If you already wrote your full answer before calling this tool, end the turn now with ONLY the 1-line Next: + Skills: footer so the card stays at the bottom (do not repeat or add paragraphs/tables below the card).`
+      ? `Rendered inline Action Launchpad (${mode}): ${actions.map((a) => a.label).join(" | ")}. If you already wrote your complete answer before calling this tool, do not repeat prose or append any extra footer — end the turn immediately (or with at most one ultra-short closing line) so the card stays anchored at the bottom.`
       : formatPlainTextFallback(payload);
     return {
       content: [
