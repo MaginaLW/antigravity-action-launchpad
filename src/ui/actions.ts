@@ -311,11 +311,11 @@ function syncInspectorUI() {
 
   card?.classList.toggle("is-all-expanded", allDetailsPinned && !dispatched);
 
-  // The inspector slot has a FIXED height (all items stacked in one grid cell, crossfaded),
-  // so hovering never changes the card height -> no iframe resize -> no pointer feedback loop.
+  // Keep the bottom inspector hidden at rest to match Antigravity's compact native ask_question card;
+  // details expand inline under each row on demand when Details / 详情 (key D) is toggled.
   const showId = inspectCustom ? null : activeInspectId ?? defaultInspectId();
   if (inspector) {
-    inspector.classList.toggle("is-hidden", allDetailsPinned);
+    inspector.classList.add("is-hidden");
     inspector.querySelectorAll<HTMLElement>(".al-insp-item").forEach((item) => {
       const isCustomItem = item.dataset.inspCustom === "true";
       item.classList.toggle("is-active", inspectCustom ? isCustomItem : !isCustomItem && item.dataset.inspFor === showId);
@@ -323,11 +323,18 @@ function syncInspectorUI() {
   }
 
   if (detailsToggle) {
+    const isZh = payload ? isChinesePayload(payload) : false;
     detailsToggle.setAttribute("aria-expanded", allDetailsPinned ? "true" : "false");
     detailsToggle.classList.toggle("is-pinned", allDetailsPinned);
     const labelSpan = detailsToggle.querySelector<HTMLElement>("[data-toggle-label]");
     if (labelSpan) {
-      labelSpan.textContent = allDetailsPinned ? "Compact" : "Details";
+      labelSpan.textContent = allDetailsPinned
+        ? isZh
+          ? "收起"
+          : "Compact"
+        : isZh
+        ? "详情"
+        : "Details";
     }
   }
 
@@ -471,7 +478,8 @@ function renderCommandRow(
   entry: RowEntry,
   isApproval: boolean,
   togglesLen: number,
-  checkedCount: number
+  checkedCount: number,
+  isZh: boolean
 ): string {
   const a = entry.action;
   const isSendingThis = busy && busyActionId === a.id;
@@ -498,25 +506,27 @@ function renderCommandRow(
   const badges: string[] = [];
   if (isDanger) {
     badges.push(
-      `<span class="al-badge is-danger" data-danger-badge${isArmed ? " hidden" : ""}>Destructive</span>`
+      `<span class="al-badge is-danger" data-danger-badge${isArmed ? " hidden" : ""}>${
+        isZh ? "危险操作" : "Destructive"
+      }</span>`
     );
     badges.push(
-      `<span class="al-badge is-confirm" data-confirm-tag${isArmed ? "" : " hidden"}>Click to confirm</span>`
+      `<span class="al-badge is-confirm" data-confirm-tag${isArmed ? "" : " hidden"}>${
+        isZh ? "再次点击确认" : "Click to confirm"
+      }</span>`
     );
-  } else if (isPrimary && !isApproval && !a.badge) {
-    badges.push(`<span class="al-badge is-recommended">Recommended</span>`);
   }
   if (a.badge) {
     badges.push(`<span class="al-badge">${formatRichText(a.badge)}</span>`);
   }
   if (a.spawnNew) {
-    badges.push(`<span class="al-badge">${ICONS.launch}<span>New thread</span></span>`);
+    badges.push(`<span class="al-badge">${ICONS.launch}<span>${isZh ? "新会话" : "New thread"}</span></span>`);
   }
   if (shouldAttachToggles(a) && togglesLen > 0 && !isSendingThis) {
     badges.push(
       `<span class="al-badge is-count" data-primary-count-wrap${
         checkedCount === 0 ? " hidden" : ""
-      }><span data-primary-count>${checkedCount}</span> selected</span>`
+      }><span data-primary-count>${checkedCount}</span> ${isZh ? "已选" : "selected"}</span>`
     );
   }
 
@@ -526,19 +536,18 @@ function renderCommandRow(
       )}">${formatRichText(entry.subText)}</span>`
     : "";
 
-  // Ultra-compact at rest: both Why and What live in the fixed-height hover/focus inspector
-  // and expand inline under each row only when Details (key D) is pinned.
+  // Ultra-compact at rest: Why and What expand inline under each row on demand when Details / 详情 (key D) is toggled.
   const inlineLines: string[] = [];
   if (entry.whyText) {
     inlineLines.push(
-      `<div class="al-inline-line"><span class="al-why-pill">Why</span><span class="al-why-copy">${formatRichText(
+      `<div class="al-inline-line"><span class="al-why-pill">${isZh ? "理由" : "Why"}</span><span class="al-why-copy">${formatRichText(
         entry.whyText
       )}</span></div>`
     );
   }
   if (entry.detailText) {
     inlineLines.push(
-      `<div class="al-inline-line"><span class="al-what-pill">What</span><span class="al-why-copy">${formatRichText(
+      `<div class="al-inline-line"><span class="al-what-pill">${isZh ? "操作" : "What"}</span><span class="al-why-copy">${formatRichText(
         entry.detailText
       )}</span></div>`
     );
@@ -558,7 +567,9 @@ function renderCommandRow(
     <span class="al-row-top">
       ${leadingHtml}
       <span class="al-row-main">
-        <span class="al-row-title">${formatRichText(isSendingThis ? `Sending: ${a.label}…` : a.label)}</span>
+        <span class="al-row-title">${formatRichText(
+          isSendingThis ? (isZh ? `发送中：${a.label}…` : `Sending: ${a.label}…`) : a.label
+        )}</span>
         ${subHtml}
       </span>
       <span class="al-row-end">
@@ -581,6 +592,7 @@ function render() {
   }
 
   const isApproval = payload.mode === "approval";
+  const isZh = isChinesePayload(payload);
   const riskClass =
     payload.risk === "high" ? "abort" : payload.risk === "low" ? "nominal" : "caution";
   const toggles = payload.toggles ?? [];
@@ -636,15 +648,29 @@ function render() {
       ? `<button type="button" class="al-head-exit" data-action="${esc(exitEntry.action.id)}" ${
           exitEntry.descId ? `aria-describedby="${esc(exitEntry.descId)}"` : ""
         } ${busy ? "disabled" : ""}>${formatRichText(
-          busy && busyActionId === exitEntry.action.id ? "Sending…" : exitEntry.action.label
+          busy && busyActionId === exitEntry.action.id
+            ? isZh
+              ? "发送中…"
+              : "Sending…"
+            : exitEntry.action.label
         )}</button>`
       : "";
 
   const detailsToggleHtml = canInspect
     ? `<button type="button" class="al-details-toggle${allDetailsPinned ? " is-pinned" : ""}" id="al-details-toggle" aria-expanded="${
         allDetailsPinned ? "true" : "false"
-      }" aria-label="${allDetailsPinned ? "Collapse option details" : "Expand all option details"}" title="Toggle all details (Key D)">
-        <span data-toggle-label>${allDetailsPinned ? "Compact" : "Details"}</span>${ICONS.chevronDown}
+      }" aria-label="${
+        allDetailsPinned
+          ? isZh
+            ? "收起选项说明"
+            : "Collapse option details"
+          : isZh
+          ? "展开全部选项说明"
+          : "Expand all option details"
+      }" title="${isZh ? "展开/收起全部说明 (按键 D)" : "Toggle all details (Key D)"}">
+        <span data-toggle-label>${
+          allDetailsPinned ? (isZh ? "收起" : "Compact") : isZh ? "详情" : "Details"
+        }</span>${ICONS.chevronDown}
       </button>`
     : "";
 
@@ -760,21 +786,23 @@ function render() {
   if (dispatched) {
     bodyHtml = `<div class="al-dispatched-bar">
       <span class="al-dispatched-msg">
-        ${ICONS.statusDone}<span>Sent${dispatched.spawnNew ? " to new thread" : ""}: ${formatRichText(
-          dispatched.label
-        )}</span>
+        ${ICONS.statusDone}<span>${
+          isZh
+            ? `已发送${dispatched.spawnNew ? "（新会话）" : ""}：`
+            : `Sent${dispatched.spawnNew ? " to new thread" : ""}: `
+        }${formatRichText(dispatched.label)}</span>
       </span>
-      <button type="button" class="btn ghost" id="reset-dispatch">Choose another</button>
+      <button type="button" class="btn ghost" id="reset-dispatch">${isZh ? "重新选择" : "Choose another"}</button>
     </div>`;
   } else {
     const visibleHtml = visibleEntries
-      .map((e) => renderCommandRow(e, isApproval, toggles.length, checkedCount))
+      .map((e) => renderCommandRow(e, isApproval, toggles.length, checkedCount, isZh))
       .join("");
 
     const overflowRowsHtml =
       overflowOpen && overflowEntries.length > 0
         ? overflowEntries
-            .map((e) => renderCommandRow(e, isApproval, toggles.length, checkedCount))
+            .map((e) => renderCommandRow(e, isApproval, toggles.length, checkedCount, isZh))
             .join("")
         : "";
 
@@ -785,7 +813,11 @@ function render() {
           }" ${busy ? "disabled" : ""}>
             <span class="al-more-left">${ICONS.more}<span>${
               overflowOpen
-                ? "Show fewer options"
+                ? isZh
+                  ? "收起更多选项"
+                  : "Show fewer options"
+                : isZh
+                ? `+${overflowEntries.length} 个更多选项`
                 : `+${overflowEntries.length} more option${overflowEntries.length === 1 ? "" : "s"}`
             }</span></span>
             <span class="al-more-chev${overflowOpen ? " is-open" : ""}" aria-hidden="true">${ICONS.chevronDown}</span>
@@ -793,7 +825,6 @@ function render() {
         : "";
 
     const allowCustom = payload.allowCustom !== false;
-    const isZh = isChinesePayload(payload);
     const messagingUnavailable = Boolean(bridge && !bridge.canMessage);
     const customDisabled = busy || messagingUnavailable;
     currentCustomShortcutNum =
@@ -903,8 +934,8 @@ function render() {
             customWhat
           )}</span></div></div></div>`
         : "";
-      // aria-hidden: screen readers already get full text via aria-describedby on each row.
-      inspectorHtml = `<div class="al-inspector" id="al-inspector" aria-hidden="true"><div class="al-insp-stack">${items}${customInspHtml}</div></div>`;
+      // aria-hidden & hidden at rest to match native ask_question compactness; Details / 详情 expands inline drawers.
+      inspectorHtml = `<div class="al-inspector is-hidden" id="al-inspector" aria-hidden="true"><div class="al-insp-stack">${items}${customInspHtml}</div></div>`;
     }
   }
 
@@ -927,7 +958,7 @@ function render() {
       }" tabindex="-1" aria-label="${esc(payload.heading)}">
         <header class="al-head${hasSummary ? " has-summary" : ""}">
           <div class="al-title-wrap">
-            <span class="al-icon" aria-hidden="true">${isApproval ? ICONS.shield : ICONS.brandActions}</span>
+            ${isApproval ? `<span class="al-icon" aria-hidden="true">${ICONS.shield}</span>` : ""}
             <div class="min-w-0">
               <h2 class="al-title">${formatRichText(payload.heading)}</h2>
               ${hasSummary ? `<div class="al-summary">${formatRichText(payload.summary ?? "")}</div>` : ""}

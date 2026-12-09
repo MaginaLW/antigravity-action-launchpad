@@ -297,13 +297,13 @@ body.inline-mode {
   width: 220px;
 }
 
-/* Single-Surface Flush Command Card (zero nested boxes) */
+/* Single-Surface Native Ask-Aligned Card (flat, quiet, zero drop shadow) */
 .al-card {
   max-width: 720px;
-  border-radius: var(--r-lg);
-  border: 1px solid var(--bd);
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--bd) 80%, transparent);
   background: var(--bg-2);
-  box-shadow: var(--shadow-card);
+  box-shadow: none;
   overflow: hidden;
   position: relative;
 }
@@ -334,13 +334,17 @@ body.inline-mode {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 7px 11px;
-  background: color-mix(in srgb, var(--fg) 1.5%, var(--bg-2));
+  padding: 10px 14px 6px;
+  background: transparent;
+}
+
+.al-card.is-approval .al-head {
+  background: color-mix(in srgb, var(--fg) 1.8%, var(--bg-2));
 }
 
 .al-head.has-summary {
   align-items: flex-start;
-  padding: 8px 11px 7px;
+  padding: 10px 14px 8px;
 }
 
 .al-title-wrap {
@@ -382,10 +386,10 @@ body.inline-mode {
 
 .al-title {
   margin: 0;
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 600;
   letter-spacing: -0.012em;
-  line-height: 1.3;
+  line-height: 1.35;
   color: var(--fg);
   text-wrap: balance;
 }
@@ -775,20 +779,31 @@ body.inline-mode {
   cursor: default;
 }
 
-/* Flush Edge-to-Edge Command List (Linear / Raycast Pattern) */
+/* Native Ask-Aligned Rounded Option List */
 .al-list {
   display: flex;
   flex-direction: column;
-  border-top: 1px solid var(--bd);
+  gap: 2px;
+  padding: 4px 6px 8px;
+  border-top: 0;
+}
+
+.al-card.is-approval .al-list,
+.al-choices + .al-list,
+.al-inputs + .al-list,
+.al-options + .al-list,
+.al-targets + .al-list {
+  border-top: 1px solid color-mix(in srgb, var(--bd) 65%, transparent);
+  padding-top: 6px;
 }
 
 .al-row {
   display: flex;
   flex-direction: column;
   width: 100%;
-  padding: 8px 11px;
+  padding: 7px 10px;
   border: 0;
-  border-top: 1px solid color-mix(in srgb, var(--bd) 55%, transparent);
+  border-radius: 8px;
   background: transparent;
   color: var(--fg);
   font-family: var(--font-ui);
@@ -798,22 +813,23 @@ body.inline-mode {
   transition: background-color var(--t-fast), transform 110ms var(--ease-out);
 }
 
-.al-row:first-child {
-  border-top: 0;
-}
-
 .al-row:focus-visible {
   outline: 2px solid var(--signal-primary);
   outline-offset: -2px;
 }
 
 .al-row.is-primary {
-  background: color-mix(in srgb, var(--ink-primary) 3.2%, transparent);
+  background: color-mix(in srgb, var(--signal-primary) 3.5%, transparent);
 }
 
 .al-row:hover:not(:disabled),
 .al-row.is-inspected:not(:disabled) {
-  background: color-mix(in srgb, var(--ink-primary) 6.5%, transparent);
+  background: color-mix(in srgb, var(--fg) 5%, transparent);
+}
+
+.al-row.is-primary:hover:not(:disabled),
+.al-row.is-primary.is-inspected:not(:disabled) {
+  background: color-mix(in srgb, var(--signal-primary) 8%, transparent);
 }
 
 .al-row:active:not(:disabled) {
@@ -846,26 +862,27 @@ body.inline-mode {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 19px;
-  height: 19px;
+  min-width: 20px;
+  height: 20px;
   padding: 0 5px;
-  border-radius: var(--r-xs);
-  border: 1px solid var(--bd);
-  background: color-mix(in srgb, var(--fg) 3.5%, var(--bg-2));
+  border-radius: 5px;
+  border: 1px solid color-mix(in srgb, var(--bd) 70%, transparent);
+  background: transparent;
   color: var(--fg-muted);
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 11.5px;
+  font-weight: 500;
   line-height: 1;
   flex-shrink: 0;
   transition: background-color var(--t-fast), border-color var(--t-fast), color var(--t-fast);
 }
 
 .al-row.is-primary .al-row-kbd {
-  background: var(--ink-primary);
-  border-color: var(--ink-primary);
-  color: var(--ink-primary-fg);
+  background: color-mix(in srgb, var(--signal-primary) 12%, transparent);
+  border-color: color-mix(in srgb, var(--signal-primary) 32%, transparent);
+  color: var(--signal-primary);
+  font-weight: 600;
 }
 
 .al-row:hover:not(:disabled):not(.is-primary):not(.is-danger) .al-row-kbd,
@@ -967,15 +984,15 @@ body.inline-mode {
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  height: 19px;
+  height: 18px;
   padding: 0 6px;
   border-radius: var(--r-pill);
-  border: 1px solid color-mix(in srgb, var(--bd) 72%, transparent);
-  background: color-mix(in srgb, var(--fg) 2.5%, transparent);
+  border: 1px solid transparent;
+  background: color-mix(in srgb, var(--fg) 5.5%, transparent);
   color: var(--fg-muted);
   font-family: var(--font-ui);
   font-variant-numeric: tabular-nums;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 500;
   line-height: 1;
   white-space: nowrap;
@@ -1015,18 +1032,18 @@ body.inline-mode {
   align-items: center;
   justify-content: center;
   color: var(--fg-muted);
-  opacity: 0.45;
+  opacity: 0.28;
   transition: transform var(--t-fast), opacity var(--t-fast), color var(--t-fast);
 }
 
 .al-row.is-primary .al-row-arrow {
-  opacity: 0.78;
-  color: var(--fg);
+  opacity: 0.55;
+  color: var(--signal-primary);
 }
 
 .al-row:hover:not(:disabled) .al-row-arrow,
 .al-row.is-inspected:not(:disabled) .al-row-arrow {
-  opacity: 1;
+  opacity: 0.85;
   color: var(--fg);
   transform: translateX(2px);
 }
@@ -1094,16 +1111,16 @@ body.inline-mode {
   min-width: 0;
 }
 
-/* Flush "+N more options" Overflow Row */
+/* Rounded "+N more options" Overflow Row */
 .al-more-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   width: 100%;
-  padding: 6px 11px;
+  padding: 6px 10px;
   border: 0;
-  border-top: 1px solid color-mix(in srgb, var(--bd) 55%, transparent);
-  background: color-mix(in srgb, var(--fg) 1.5%, transparent);
+  border-radius: 8px;
+  background: transparent;
   color: var(--fg-muted);
   font-family: var(--font-ui);
   font-size: 12px;
@@ -1139,34 +1156,38 @@ body.inline-mode {
   transform: rotate(180deg);
 }
 
-/* Built-in Codex-style Inline Custom Reply Row */
+/* Built-in Native Ask-style Inline Custom Reply Row */
 .al-custom-row {
   display: flex;
   align-items: center;
   gap: 8px;
   width: 100%;
-  min-height: 35px;
-  padding: 6px 11px;
-  border-top: 1px solid color-mix(in srgb, var(--bd) 55%, transparent);
-  background: transparent;
+  min-height: 36px;
+  margin-top: 3px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--bd) 65%, transparent);
+  background: color-mix(in srgb, var(--fg) 2%, transparent);
   cursor: text;
-  transition: background-color var(--t-fast), box-shadow var(--t-fast);
+  transition: background-color var(--t-fast), border-color var(--t-fast), box-shadow var(--t-fast);
 }
 
 .al-custom-row:hover,
 .al-custom-row.is-inspected {
-  background: color-mix(in srgb, var(--fg) 3.2%, transparent);
+  border-color: color-mix(in srgb, var(--bd-strong) 80%, transparent);
+  background: color-mix(in srgb, var(--fg) 3.5%, transparent);
 }
 
 .al-custom-row:focus-within {
-  background: color-mix(in srgb, var(--ink-primary) 5%, transparent);
-  box-shadow: inset 2px 0 0 var(--signal-primary);
+  background: var(--bg-2);
+  border-color: var(--signal-primary);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--signal-primary) 14%, transparent);
 }
 
 .al-custom-row:focus-within .al-custom-kbd,
 .al-custom-row.has-value .al-custom-kbd {
-  border-color: var(--signal-primary);
-  color: var(--fg);
+  border-color: color-mix(in srgb, var(--signal-primary) 45%, transparent);
+  color: var(--signal-primary);
 }
 
 .al-custom-input {
@@ -1216,9 +1237,9 @@ body.inline-mode {
 }
 
 .al-custom-row.has-value .al-custom-send:not(:disabled) {
-  background: var(--ink-primary);
-  border-color: var(--ink-primary);
-  color: var(--ink-primary-fg);
+  background: var(--signal-primary);
+  border-color: var(--signal-primary);
+  color: #ffffff;
   opacity: 1;
 }
 
@@ -1239,9 +1260,10 @@ body.inline-mode {
   }
 }
 
-/* Fixed-height crossfading Decision Inspector (Why + What): every item shares ONE grid cell, so the
-   slot stays constant height and hovering never resizes the iframe or flickers. */
+/* Bottom Decision Inspector hidden at rest to match native ask_question compactness;
+   Details / 详情 (key D) expands inline drawers under each row on demand. */
 .al-inspector {
+  display: none;
   border-top: 1px solid var(--bd);
   background: color-mix(in srgb, var(--fg) 2.2%, var(--bg-2));
 }
