@@ -47,6 +47,20 @@ function cleanText(value?: string): string {
   return value ? value.replace(/\s+/g, " ").trim() : "";
 }
 
+const CJK_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
+
+function closingLineForPayload(
+  mode: "pills" | "approval",
+  heading: string,
+  actions: Array<{ label: string }>
+): string {
+  const isZh = CJK_RE.test(`${heading} ${actions.map((a) => a.label).join(" ")}`);
+  if (mode === "approval") {
+    return isZh ? "请直接点选上方确认或取消。" : "Confirm or cancel using the options above.";
+  }
+  return isZh ? "如需继续，请直接点选上方选项。" : "Pick an option above to continue.";
+}
+
 function normalizeAction(a: {
   id: string;
   label: string;
@@ -148,7 +162,7 @@ registerAppTool(
   {
     title: "Action Launchpad",
     description:
-      "Render an inline Flush Command List Action Launchpad card (single-line flush rows with title + inline subtitle + zero-jump live hover What/Why inspector + optional checkboxes or Propose-Then-Apply approval gate) at the BOTTOM of your response. Match the user's current conversation language across all fields (heading, label, sublabel, hint, why, prompt). On each active action, provide a crisp `label`, a concise `sublabel` (shown inline on the row), `hint` (what choosing it will do), and `why` (why to pick it in this situation / tradeoff). Avoid raw markdown backticks unless naming an exact key or command. When lazy-loaded in Antigravity, invoke this tool via call_mcp_tool (ServerName: registered *_deck server such as \"antigravity-action-launchpad_deck\", ToolName: \"deck_actions\") rather than calling deck_actions directly. CRITICAL PLACEMENT RULE: Antigravity renders tool UIs chronologically. In ONE SINGLE assistant response, emit BOTH your ENTIRE visible answer (summary, tables, verification, and details) AND the call_mcp_tool(..., deck_actions) tool call together — NEVER end that response with text-only prose and no tool_calls (that terminates the turn immediately with no card), and NEVER call deck_actions with empty assistant text and write your report afterward (that puts the card at the top). After deck_actions returns, if your complete answer is already above the card, reply with one short visible closing sentence matching the conversation language pointing to the card above (e.g., \"Pick an option above to continue.\") — it must include visible words (never empty or whitespace-only), and do NOT repeat your earlier prose or tables.",
+      "Render an inline Flush Command List Action Launchpad card (single-line flush rows with title + inline subtitle + zero-jump live hover What/Why inspector + optional checkboxes or Propose-Then-Apply approval gate) at the BOTTOM of your response. Match the user's current conversation language across all fields (heading, label, sublabel, hint, why, prompt). On each active action, provide a crisp `label`, a concise `sublabel` (shown inline on the row), `hint` (what choosing it will do), and `why` (why to pick it in this situation / tradeoff). Avoid raw markdown backticks unless naming an exact key or command. When lazy-loaded in Antigravity, invoke this tool via call_mcp_tool (ServerName: registered *_deck server such as \"antigravity-action-launchpad_deck\", ToolName: \"deck_actions\") rather than calling deck_actions directly. CRITICAL PLACEMENT RULE: Antigravity renders tool UIs chronologically. In ONE SINGLE assistant response, emit BOTH your ENTIRE visible answer (summary, tables, verification, and details) AND the call_mcp_tool(..., deck_actions) tool call together — NEVER end that response with text-only prose and no tool_calls (that terminates the turn immediately with no card), and NEVER call deck_actions with empty assistant text and write your report afterward (that puts the card at the top). After deck_actions returns, if your complete answer is already above the card, reply immediately with the exact single closing line provided in the tool result (without repeating your earlier prose or tables).",
     annotations: { readOnlyHint: true },
     inputSchema: {
       mode: z
@@ -326,8 +340,9 @@ registerAppTool(
       ...(cleanText(args.customPlaceholder) ? { customPlaceholder: cleanText(args.customPlaceholder) } : {}),
       actions,
     };
+    const closingLine = closingLineForPayload(mode, payload.heading, actions);
     const text = hostSupportsUi()
-      ? `Rendered inline Action Launchpad (${mode}): ${actions.map((a) => a.label).join(" | ")}. Next: reply with one short visible closing sentence in the conversation language pointing to the card above (e.g. "如需继续，请直接点选上方选项。" or "Pick an option above to continue.") — must include visible words (never empty or whitespace-only), and do not repeat your earlier answer.`
+      ? `Rendered inline Action Launchpad (${mode}): ${actions.map((a) => a.label).join(" | ")}. Reply now with only this visible line (no summary repeat): ${closingLine}`
       : formatPlainTextFallback(payload);
     return {
       content: [
