@@ -1,0 +1,12 @@
+{
+  "action-launchpad-handoff": {
+    "enabled": true,
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "node scripts/pre-invocation-hook.mjs",
+        "timeout": 5
+      }
+    ]
+  }
+}
