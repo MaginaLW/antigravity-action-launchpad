@@ -38,6 +38,9 @@ if (uri !== "ui://antigravity-action-launchpad/actions.html") {
 if (tools[0]._meta?.["com.google.antigravity/ui"]?.entrypoints) {
   throw new Error("deck_actions should stay inline-only (no sidebar or side pane entrypoints)");
 }
+if (!tools[0].inputSchema?.properties?.actions?.items?.properties?.skill) {
+  throw new Error("deck_actions inputSchema is missing optional actions[].skill property");
+}
 
 const { resources } = await client.listResources();
 console.log(`Resources registered (${resources.length}):`, resources.map((r) => r.uri).join(", "));
@@ -167,11 +170,106 @@ const uiText = emptyCheck.content?.[0]?.text ?? "";
 if (
   emptyCheck.isError ||
   !uiText.startsWith("Rendered inline Action Launchpad (pills):") ||
-  emptyCheck.structuredContent?.allowCustom !== true
+  emptyCheck.structuredContent?.allowCustom !== true ||
+  !Array.isArray(emptyCheck.structuredContent?.actions) ||
+  emptyCheck.structuredContent.actions.some((a) => String(a.prompt ?? "").trimStart().startsWith("/"))
 ) {
   throw new Error(`UI-capable deck_actions({}) failed: ${JSON.stringify(emptyCheck)}`);
 }
 console.log(`  OK UI-capable host deck_actions({}) -> ${uiText}`);
+
+const maxSlug = `a${"b".repeat(63)}`;
+const tooLongSlug = `a${"b".repeat(64)}`;
+const skillZhCheck = await client.callTool({
+  name: "deck_actions",
+  arguments: {
+    heading: "下一步建议",
+    actions: [
+      {
+        id: "debug",
+        label: "定位报错根因",
+        skill: "systematic-debugging",
+        prompt: "按 systematic-debugging 技能定位根因并做最小修复。",
+        tone: "primary",
+        why: "连续报错时先查根因最快。",
+        hint: "收集证据并做最小修复。",
+      },
+    ],
+  },
+});
+if (
+  skillZhCheck.isError ||
+  skillZhCheck.structuredContent?.actions?.[0]?.skill !== "systematic-debugging" ||
+  skillZhCheck.structuredContent?.actions?.[0]?.badge !== "技能 · systematic-debugging"
+) {
+  throw new Error(`Chinese skill badge derivation failed: ${JSON.stringify(skillZhCheck)}`);
+}
+
+const skillEnCheck = await client.callTool({
+  name: "deck_actions",
+  arguments: {
+    heading: "Next Actions",
+    actions: [
+      {
+        id: "polish",
+        label: "Polish draft",
+        skill: "paper-polish",
+        badge: "   ",
+        prompt: "Use paper-polish to tighten the draft.",
+        tone: "primary",
+      },
+      {
+        id: "review",
+        label: "Review diff",
+        skill: "git-review",
+        badge: "Read-only",
+        prompt: "Use git-review on the current diff.",
+        tone: "neutral",
+      },
+      {
+        id: "bad",
+        label: "Run checks",
+        skill: "../bad skill",
+        badge: "Safe",
+        prompt: "Run the test suite.",
+        tone: "neutral",
+      },
+      {
+        id: "max-slug",
+        label: "Valid max slug",
+        skill: maxSlug,
+        prompt: "Run max slug skill.",
+        tone: "neutral",
+      },
+      {
+        id: "over-slug",
+        label: "Overlong slug",
+        skill: tooLongSlug,
+        prompt: "Run overlong slug fallback.",
+        tone: "neutral",
+      },
+    ],
+  },
+});
+const skillEnActions = skillEnCheck.structuredContent?.actions ?? [];
+if (
+  skillEnCheck.isError ||
+  skillEnActions[0]?.skill !== "paper-polish" ||
+  skillEnActions[0]?.badge !== "Skill · paper-polish" ||
+  skillEnActions[1]?.skill !== "git-review" ||
+  skillEnActions[1]?.badge !== "Read-only" ||
+  skillEnActions[2]?.skill !== undefined ||
+  "skill" in (skillEnActions[2] ?? {}) ||
+  skillEnActions[2]?.badge !== "Safe" ||
+  skillEnActions[3]?.skill !== maxSlug ||
+  skillEnActions[3]?.badge !== `Skill · ${maxSlug}` ||
+  skillEnActions[4]?.skill !== undefined ||
+  "skill" in (skillEnActions[4] ?? {}) ||
+  "badge" in (skillEnActions[4] ?? {})
+) {
+  throw new Error(`English skill normalization checks failed: ${JSON.stringify(skillEnCheck)}`);
+}
+console.log("  OK deck_actions skill validation, badge precedence, and default prompt checks");
 
 const customOptsCheck = await client.callTool({
   name: "deck_actions",
@@ -284,6 +382,51 @@ if (
   throw new Error(`Non-UI host approval fallback check failed:\n${approvalText}`);
 }
 console.log("  OK non-UI host (Antigravity IDE / CLI) falls back to numbered Why/What list & approval summary");
+
+const fallbackSkills = await plainClient.callTool({
+  name: "deck_actions",
+  arguments: {
+    heading: "Next Steps",
+    actions: [
+      {
+        id: "debug",
+        label: "Trace failure",
+        skill: "systematic-debugging",
+        prompt: "Use systematic-debugging to trace the root cause.",
+        tone: "primary",
+      },
+      {
+        id: "ship",
+        label: "Deliver release",
+        badge: "flagship",
+        skill: "ship",
+        prompt: "Use ship to deliver the release.",
+        tone: "neutral",
+      },
+      {
+        id: "sublabel-dedup",
+        label: "Inspect diff",
+        sublabel: "Skill · git-review",
+        badge: "Read-only",
+        skill: "git-review",
+        prompt: "Use git-review to inspect the diff.",
+        tone: "neutral",
+      },
+    ],
+  },
+});
+const fallbackSkillsText = fallbackSkills.content?.[0]?.text ?? "";
+if (
+  fallbackSkills.isError ||
+  !fallbackSkillsText.includes("1. Trace failure [Recommended | Skill · systematic-debugging]") ||
+  fallbackSkillsText.includes("Skill · systematic-debugging | Skill · systematic-debugging") ||
+  !fallbackSkillsText.includes("2. Deliver release [flagship | Skill · ship]") ||
+  !fallbackSkillsText.includes("3. Inspect diff — Skill · git-review [Read-only]") ||
+  fallbackSkillsText.includes("[Read-only | Skill · git-review]")
+) {
+  throw new Error(`Non-UI host skill fallback check failed:\n${fallbackSkillsText}`);
+}
+console.log("  OK non-UI host skill fallback avoids duplicates and handles substring collisions");
 
 await plainClient.close();
 console.log("ALL MCP SMOKE TESTS PASSED.");

@@ -48,37 +48,66 @@ function cleanText(value?: string): string {
 }
 
 const CJK_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
+const SKILL_SLUG_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/;
+
+function isChineseText(
+  heading: string,
+  actions: Array<{ label?: string; sublabel?: string }>
+): boolean {
+  return CJK_RE.test(
+    `${heading} ${actions.map((a) => `${a.label ?? ""} ${a.sublabel ?? ""}`).join(" ")}`
+  );
+}
 
 function closingLineForPayload(
   mode: "pills" | "approval",
-  heading: string,
-  actions: Array<{ label: string }>
+  isZh: boolean
 ): string {
-  const isZh = CJK_RE.test(`${heading} ${actions.map((a) => a.label).join(" ")}`);
   if (mode === "approval") {
     return isZh ? "请直接点选上方确认或取消。" : "Confirm or cancel using the options above.";
   }
   return isZh ? "如需继续，请直接点选上方选项。" : "Pick an option above to continue.";
 }
 
-function normalizeAction(a: {
-  id: string;
-  label: string;
-  sublabel?: string;
-  badge?: string;
-  prompt: string;
-  tone?: "primary" | "neutral" | "ghost" | "danger";
-  hint?: string;
-  why?: string;
-  spawnNew?: boolean;
-  appliesToggles?: boolean;
-  requireToggles?: boolean;
-}) {
+function normalizeAction(
+  a: {
+    id: string;
+    label: string;
+    sublabel?: string;
+    badge?: string;
+    skill?: string;
+    prompt: string;
+    tone?: "primary" | "neutral" | "ghost" | "danger";
+    hint?: string;
+    why?: string;
+    spawnNew?: boolean;
+    appliesToggles?: boolean;
+    requireToggles?: boolean;
+  },
+  isZh: boolean
+) {
+  const {
+    skill: rawSkillInput,
+    badge: rawBadgeInput,
+    sublabel: rawSubInput,
+    hint: rawHintInput,
+    why: rawWhyInput,
+    ...rest
+  } = a;
   const label = cleanText(a.label) || a.id;
-  const rawSub = cleanText(a.sublabel);
-  const why = cleanText(a.why);
-  const hint = cleanText(a.hint);
-  const badge = cleanText(a.badge);
+  const rawSub = cleanText(rawSubInput);
+  const why = cleanText(rawWhyInput);
+  const hint = cleanText(rawHintInput);
+  const rawSkill = cleanText(rawSkillInput);
+  const skill = rawSkill && SKILL_SLUG_RE.test(rawSkill) ? rawSkill : undefined;
+  const rawBadge = cleanText(rawBadgeInput);
+  const badge = rawBadge
+    ? rawBadge
+    : skill
+      ? isZh
+        ? `技能 · ${skill}`
+        : `Skill · ${skill}`
+      : "";
   // Drop redundant sublabel when it duplicates the label or the why copy verbatim.
   const sublabel =
     rawSub &&
@@ -88,8 +117,9 @@ function normalizeAction(a: {
       : undefined;
 
   return {
-    ...a,
+    ...rest,
     label,
+    ...(skill ? { skill } : {}),
     ...(sublabel ? { sublabel } : {}),
     ...(badge ? { badge } : {}),
     ...(hint ? { hint } : {}),
@@ -162,7 +192,7 @@ registerAppTool(
   {
     title: "Action Launchpad",
     description:
-      "Render an inline Flush Command List Action Launchpad card (single-line flush rows with title + inline subtitle + zero-jump live hover What/Why inspector + optional checkboxes or Propose-Then-Apply approval gate) at the BOTTOM of your response. Match the user's current conversation language across all fields (heading, label, sublabel, hint, why, prompt). On each active action, provide a crisp `label`, a concise `sublabel` (shown inline on the row), `hint` (what choosing it will do), and `why` (why to pick it in this situation / tradeoff). Avoid raw markdown backticks unless naming an exact key or command. When lazy-loaded in Antigravity, invoke this tool via call_mcp_tool (ServerName: registered *_deck server such as \"antigravity-action-launchpad_deck\", ToolName: \"deck_actions\") rather than calling deck_actions directly. CRITICAL PLACEMENT RULE: Antigravity renders tool UIs chronologically. In ONE SINGLE assistant response, emit BOTH your ENTIRE visible answer (summary, tables, verification, and details) AND the call_mcp_tool(..., deck_actions) tool call together — NEVER end that response with text-only prose and no tool_calls (that terminates the turn immediately with no card), and NEVER call deck_actions with empty assistant text and write your report afterward (that puts the card at the top). After deck_actions returns, if your complete answer is already above the card, reply immediately with the exact single closing line provided in the tool result (without repeating your earlier prose or tables).",
+      "Render an inline Flush Command List Action Launchpad card (single-line flush rows with title + inline subtitle + zero-jump live hover What/Why inspector + optional checkboxes or Propose-Then-Apply approval gate) at the BOTTOM of your response. Match the user's current conversation language across all fields (heading, label, sublabel, hint, why, prompt). On each active action, provide a crisp `label`, a concise `sublabel` (shown inline on the row), `hint` (what choosing it will do), and `why` (why to pick it in this situation / tradeoff). When an action invokes a specific installed skill from <skills>, set `skill` to its exact name (leave `badge` unset unless you need a custom tag; omit `skill` when no skill clearly fits) and name the skill naturally in `prompt` (never bare slash commands). Avoid raw markdown backticks unless naming an exact key or command. When lazy-loaded in Antigravity, invoke this tool via call_mcp_tool (ServerName: registered *_deck server such as \"antigravity-action-launchpad_deck\", ToolName: \"deck_actions\") rather than calling deck_actions directly. CRITICAL PLACEMENT RULE: Antigravity renders tool UIs chronologically. In ONE SINGLE assistant response, emit BOTH your ENTIRE visible answer (summary, tables, verification, and details) AND the call_mcp_tool(..., deck_actions) tool call together — NEVER end that response with text-only prose and no tool_calls (that terminates the turn immediately with no card), and NEVER call deck_actions with empty assistant text and write your report afterward (that puts the card at the top). After deck_actions returns, if your complete answer is already above the card, reply immediately with the exact single closing line provided in the tool result (without repeating your earlier prose or tables).",
     annotations: { readOnlyHint: true },
     inputSchema: {
       mode: z
@@ -271,6 +301,12 @@ registerAppTool(
               .string()
               .optional()
               .describe("Optional short trust/context tag (e.g. 'Read-only', 'Dry-run', '~2 min') shown quietly on the row."),
+            skill: z
+              .string()
+              .optional()
+              .describe(
+                "Optional exact installed skill slug from <skills> (1-64 ASCII chars starting with a letter/digit, followed by letters, digits, '.', '_' or '-'; no leading slash). Auto-derives a localized skill badge when badge is omitted or blank; omit when no skill clearly fits."
+              ),
             prompt: z.string().describe("Exact follow-up message sent when the user clicks this option."),
             tone: z.enum(["primary", "neutral", "ghost", "danger"]).optional(),
             hint: z
@@ -299,7 +335,8 @@ registerAppTool(
   },
   async (args) => {
     const mode = args.mode ?? "pills";
-    const actions = (
+    const heading = cleanText(args.heading) || (mode === "approval" ? "Confirm Execution" : "Next Actions");
+    const rawActions =
       args.actions && args.actions.length > 0
         ? args.actions
         : [
@@ -316,20 +353,22 @@ registerAppTool(
               id: "plan",
               label: "Review plan first",
               sublabel: "Inspect steps before editing files",
-              prompt: "/plan",
+              prompt:
+                "Draft a concise step-by-step plan with scope, tradeoffs, and verification before editing any files.",
               tone: "neutral" as const,
               hint: "Draft a step-by-step plan for review before making any changes.",
               why: "Best if you want to inspect tradeoffs and scope before any files are touched.",
             },
-          ]
-    ).map(normalizeAction);
+          ];
+    const isZh = isChineseText(heading, rawActions);
+    const actions = rawActions.map((a) => normalizeAction(a, isZh));
     const choices = (args.choices ?? [])
       .map(normalizeChoice)
       .filter((c): c is NonNullable<typeof c> => c !== null);
     const inputs = (args.inputs ?? []).map(normalizeInput);
     const payload = {
       mode,
-      heading: cleanText(args.heading) || (mode === "approval" ? "Confirm Execution" : "Next Actions"),
+      heading,
       summary: cleanText(args.summary),
       risk: args.risk ?? "medium",
       targets: (args.targets ?? []).map(cleanText).filter(Boolean),
@@ -340,10 +379,10 @@ registerAppTool(
       ...(cleanText(args.customPlaceholder) ? { customPlaceholder: cleanText(args.customPlaceholder) } : {}),
       actions,
     };
-    const closingLine = closingLineForPayload(mode, payload.heading, actions);
+    const closingLine = closingLineForPayload(mode, isZh);
     const text = hostSupportsUi()
       ? `Rendered inline Action Launchpad (${mode}): ${actions.map((a) => a.label).join(" | ")}. Reply now with only this visible line (no summary repeat): ${closingLine}`
-      : formatPlainTextFallback(payload);
+      : formatPlainTextFallback(payload, isZh);
     return {
       content: [
         {
@@ -362,40 +401,44 @@ function hostSupportsUi(): boolean {
   return !uiCap.mimeTypes || uiCap.mimeTypes.includes(RESOURCE_MIME_TYPE);
 }
 
-function formatPlainTextFallback(payload: {
-  mode: "pills" | "approval";
-  heading: string;
-  summary: string;
-  risk: "low" | "medium" | "high";
-  targets: string[];
-  toggles: Array<{ id: string; label: string; checked?: boolean }>;
-  choices: Array<{
-    id: string;
-    label: string;
-    multiple: boolean;
-    required: boolean;
-    options: Array<{ value: string; label: string }>;
-    selected: string[];
-  }>;
-  inputs: Array<{
-    id: string;
-    label: string;
-    placeholder?: string;
-    value?: string;
-    required: boolean;
-    maxLength: number;
-  }>;
-  actions: Array<{
-    id: string;
-    label: string;
-    sublabel?: string;
-    badge?: string;
-    prompt: string;
-    tone?: "primary" | "neutral" | "ghost" | "danger";
-    hint?: string;
-    why?: string;
-  }>;
-}): string {
+function formatPlainTextFallback(
+  payload: {
+    mode: "pills" | "approval";
+    heading: string;
+    summary: string;
+    risk: "low" | "medium" | "high";
+    targets: string[];
+    toggles: Array<{ id: string; label: string; checked?: boolean }>;
+    choices: Array<{
+      id: string;
+      label: string;
+      multiple: boolean;
+      required: boolean;
+      options: Array<{ value: string; label: string }>;
+      selected: string[];
+    }>;
+    inputs: Array<{
+      id: string;
+      label: string;
+      placeholder?: string;
+      value?: string;
+      required: boolean;
+      maxLength: number;
+    }>;
+    actions: Array<{
+      id: string;
+      label: string;
+      sublabel?: string;
+      badge?: string;
+      skill?: string;
+      prompt: string;
+      tone?: "primary" | "neutral" | "ghost" | "danger";
+      hint?: string;
+      why?: string;
+    }>;
+  },
+  isZh: boolean
+): string {
   const lines: string[] = [
     "Action Launchpad (plain-text fallback — host does not advertise io.modelcontextprotocol/ui)",
   ];
@@ -417,6 +460,20 @@ function formatPlainTextFallback(payload: {
       if (a.tone === "primary") tags.push("Recommended");
       if (a.tone === "danger") tags.push("Danger — confirm before running");
       if (a.badge) tags.push(a.badge);
+      if (a.skill) {
+        const skillLower = a.skill.toLowerCase();
+        const skillTags = new Set([
+          skillLower,
+          `skill · ${skillLower}`,
+          `技能 · ${skillLower}`,
+        ]);
+        const alreadyVisible = [a.badge, a.sublabel].some(
+          (value) => value && skillTags.has(value.trim().toLowerCase())
+        );
+        if (!alreadyVisible) {
+          tags.push(isZh ? `技能 · ${a.skill}` : `Skill · ${a.skill}`);
+        }
+      }
       const sub = a.sublabel ? ` — ${a.sublabel}` : "";
       const tagStr = tags.length > 0 ? ` [${tags.join(" | ")}]` : "";
       lines.push(`${idx + 1}. ${a.label}${sub}${tagStr}`);
