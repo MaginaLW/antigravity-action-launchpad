@@ -494,4 +494,27 @@ describe("pre-invocation-hook", () => {
     assert.ok(hook.PreInvocation[0].timeout <= 10);
     assert.equal(fs.existsSync(HOOK_SCRIPT), true);
   });
+
+  it("16. REMINDER_MESSAGE surfaces skill matching, L2/L3 orchestration cues, and hard/swarm guardrails", () => {
+    for (const token of [
+      "routine L0 work gets 0 skills",
+      "never suggest `ship` with unresolved conflicts",
+      "external third-party/paid API skills",
+      "restricted or privacy-protected repos",
+      "run-workflow",
+      "Wave/Phase titles alone do not trigger L3",
+      "L3 takes precedence over L2",
+      "invoke_subagent",
+      "clear parallel payoff",
+      "not yet shown for this task",
+      "never repeat an ignored hint",
+      "never bare slash commands in `prompt`",
+      "never call `swarm` unprompted",
+    ]) {
+      assert.ok(
+        REMINDER_MESSAGE.includes(token),
+        `Expected REMINDER_MESSAGE to include ${JSON.stringify(token)}`
+      );
+    }
+  });
 });

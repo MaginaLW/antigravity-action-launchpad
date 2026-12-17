@@ -41,6 +41,24 @@ if (tools[0]._meta?.["com.google.antigravity/ui"]?.entrypoints) {
 if (!tools[0].inputSchema?.properties?.actions?.items?.properties?.skill) {
   throw new Error("deck_actions inputSchema is missing optional actions[].skill property");
 }
+const desc = String(tools[0].description ?? "");
+for (const token of [
+  "routine L0 tasks take 0 skills",
+  "never suggest `ship` with unresolved conflicts",
+  "external third-party/paid API skills",
+  "restricted or privacy-protected repos",
+  "run-workflow",
+  "Wave/Phase labels alone do not trigger L3",
+  "invoke_subagent",
+  "not yet shown for this task",
+  "never repeat an ignored hint",
+  "never put bare slash commands in `prompt`",
+  "never call the native `swarm` tool unprompted",
+]) {
+  if (!desc.includes(token)) {
+    throw new Error(`deck_actions description is missing expected routing/guardrail cue: ${token}`);
+  }
+}
 
 const { resources } = await client.listResources();
 console.log(`Resources registered (${resources.length}):`, resources.map((r) => r.uri).join(", "));
