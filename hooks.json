@@ -8,5 +8,15 @@
         "timeout": 5
       }
     ]
+  },
+  "action-launchpad-stop-guard": {
+    "enabled": true,
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node scripts/stop-hook.mjs",
+        "timeout": 5
+      }
+    ]
   }
 }
