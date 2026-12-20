@@ -531,6 +531,8 @@ describe("stop-hook", () => {
       "已挂起等待 120s 定时复查。",
       "请先在浏览器完成登录后再继续。",
       "Waiting for the background build to finish.",
+      "Waiting for Track B (`Long Named Subagent Worker Example`) to finish.",
+      "预计还需 30 分钟，待后台任务自然结束后继续验收。",
       "太短了",
     ]) {
       const dir = makeTempWorkspace();

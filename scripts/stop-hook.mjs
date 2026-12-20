@@ -32,7 +32,7 @@ const PLEASANTRY_RE =
 const WRAP_UP_RE =
   /(?:先到这里|本次先到这里|先这样|暂不继续|不用继续|wrap\s*up|that'?s\s+all|all\s+set|nothing\s+else)/i;
 const WAITING_PROSE_RE =
-  /(?:等待.{0,30}(?:完成|通知|触发|返回|结果|唤醒|结束)|已挂起等待|定时(?:检查|复查)|请先在浏览器.{0,20}(?:登录|完成|支付|验证)|完成后(?:我将|会自动|再继续)|\bwaiting (?:for|on)\b.{0,40}\b(?:finish|complete|response|notification|login|payment|turn|results?)\b|\bonce (?:they'?re|it'?s) done\b|\bonce they report back\b|\bplease (?:sign in|log in|complete payment|solve the captcha)\b)/i;
+  /(?:等待.{0,30}(?:完成|通知|触发|返回|结果|唤醒|结束)|待.{0,24}(?:后台任务|任务|测试|构建|运行).{0,12}(?:完成|结束|返回)|已挂起等待|定时(?:检查|复查)|请先在浏览器.{0,20}(?:登录|完成|支付|验证)|完成后(?:我将|会自动|再继续)|\bwaiting (?:for|on)\b.{0,80}\b(?:finish|complete|response|notification|login|payment|turn|results?)\b|\bonce (?:they'?re|it'?s) done\b|\bonce they report back\b|\bplease (?:sign in|log in|complete payment|solve the captcha)\b)/i;
 const TERMINAL_CLOSURE_RE =
   /(?:已全部收口|无需进一步操作|暂无后续(?:操作|步骤)|本次(?:排查|任务)?先到这里|no further action (?:needed|required)|nothing (?:else|more) to do)/i;
 
