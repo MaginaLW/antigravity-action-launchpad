@@ -139,6 +139,9 @@ export const ICONS = {
   check: svgIcon(
     `<path d="M3.25 8.4 6.5 11.65 12.75 4.6"/>`
   ),
+  copy: svgIcon(
+    `<rect x="5.5" y="5.5" width="7.75" height="7.75" rx="1.5"/><path d="M10.5 5.5V4A1.25 1.25 0 0 0 9.25 2.75H4A1.25 1.25 0 0 0 2.75 4v5.25A1.25 1.25 0 0 0 4 10.5h1.5"/>`
+  ),
   chevronDown: svgIcon(
     `<path d="m4.5 6.25 3.5 3.5 3.5-3.5"/>`
   ),

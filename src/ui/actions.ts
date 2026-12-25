@@ -1,4 +1,5 @@
 import { connectDeckApp, DeckBridge, esc, ICONS } from "./shared";
+import { extractPlaceholderExample } from "./input-example.mjs";
 
 interface ToggleItem {
   id: string;
@@ -116,6 +117,7 @@ let activeInspectId: string | null = null;
 let inspectCustom = false;
 let lastInputWasKeyboard = false;
 let closeTimer: number | null = null;
+const copyFeedbackTimers = new Map<string, number>();
 let currentEntries = new Map<string, RowEntry>();
 let customInputText = "";
 let customBusy = false;
@@ -139,6 +141,56 @@ function clearHoverTimers() {
   if (closeTimer !== null) {
     window.clearTimeout(closeTimer);
     closeTimer = null;
+  }
+}
+
+function clearCopyTimers() {
+  for (const timer of copyFeedbackTimers.values()) {
+    window.clearTimeout(timer);
+  }
+  copyFeedbackTimers.clear();
+}
+
+async function copyTextToClipboard(text: string): Promise<boolean> {
+  if (!text) return false;
+  try {
+    const clipboard = navigator.clipboard;
+    if (typeof clipboard?.writeText === "function") {
+      await clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // Sandboxed webview/iframe may disallow Clipboard API; fall through to execCommand.
+  }
+
+  const prevActive = document.activeElement;
+  let ta: HTMLTextAreaElement | undefined;
+  try {
+    ta = document.createElement("textarea");
+    ta.value = text;
+    ta.readOnly = true;
+    ta.tabIndex = -1;
+    Object.assign(ta.style, {
+      position: "fixed",
+      top: "-9999px",
+      left: "-9999px",
+      opacity: "0",
+    });
+    document.body.appendChild(ta);
+    ta.focus({ preventScroll: true });
+    ta.select();
+    return document.execCommand("copy");
+  } catch {
+    return false;
+  } finally {
+    ta?.remove();
+    if (prevActive instanceof HTMLElement && prevActive.isConnected) {
+      try {
+        prevActive.focus({ preventScroll: true });
+      } catch {
+        // Best-effort focus restoration.
+      }
+    }
   }
 }
 
@@ -583,6 +635,7 @@ function renderCommandRow(
 
 function render() {
   clearHoverTimers();
+  clearCopyTimers();
   customComposing = false;
   currentEntries = new Map();
 
@@ -747,18 +800,44 @@ function render() {
             .map((inp, iIdx) => {
               const fieldId = `al-input-${iIdx}`;
               const val = inputState.get(inp.id) ?? "";
-              const maxLen = inp.maxLength ?? 200;
+              const maxLen = Math.max(1, Math.min(500, Math.round(inp.maxLength ?? 200)));
+              const example = extractPlaceholderExample(inp.placeholder, maxLen);
+              const showExampleTools = Boolean(example) && !togglesLocked;
+              const hasValue = val.length > 0;
+              const fillTitle = isZh ? "按 Tab 或点击填入示例" : "Press Tab or click to fill example";
+              const copyTitle = isZh ? "复制示例（空框按 Ctrl+C / ⌘C）" : "Copy example (Ctrl+C / ⌘C when empty)";
+              const toolsHtml = showExampleTools
+                ? `<div class="al-input-tools" data-input-tools="${esc(inp.id)}"${hasValue ? " hidden" : ""}>
+                      <button type="button" class="al-input-tool al-input-fill" data-input-fill="${esc(
+                        inp.id
+                      )}" tabindex="-1" title="${esc(fillTitle)}" aria-label="${esc(
+                        isZh ? `填入示例：${example}` : `Fill example: ${example}`
+                      )}"><kbd>Tab</kbd></button>
+                      <button type="button" class="al-input-tool al-input-copy" data-input-copy="${esc(
+                        inp.id
+                      )}" tabindex="-1" title="${esc(copyTitle)}" aria-label="${esc(
+                        isZh ? `复制示例：${example}` : `Copy example: ${example}`
+                      )}">${ICONS.copy}</button>
+                    </div>`
+                : "";
               return `<div class="al-input-row${togglesLocked ? " is-locked" : ""}">
                 <label class="al-choice-label" for="${fieldId}">${formatRichText(inp.label)}${
                   inp.required ? `<span class="al-choice-req" aria-hidden="true">*</span>` : ""
                 }</label>
-                <input id="${fieldId}" type="text" class="al-input" data-text-input="${esc(
-                  inp.id
-                )}" value="${esc(val)}" ${
-                  inp.placeholder ? `placeholder="${esc(inp.placeholder)}"` : ""
-                } maxlength="${maxLen}" ${inp.required ? 'aria-required="true"' : ""} autocomplete="off" spellcheck="false" ${
-                  togglesLocked ? "disabled" : ""
-                } />
+                <div class="al-input-wrap${showExampleTools ? " has-example" : ""}${
+                  hasValue ? " has-value" : ""
+                }" data-input-wrap="${esc(inp.id)}">
+                  <input id="${fieldId}" type="text" class="al-input" data-text-input="${esc(
+                    inp.id
+                  )}" ${showExampleTools ? `data-example="${esc(example)}" aria-keyshortcuts="Tab"` : ""} value="${esc(
+                    val
+                  )}" ${
+                    inp.placeholder ? `placeholder="${esc(inp.placeholder)}"` : ""
+                  } maxlength="${maxLen}" ${inp.required ? 'aria-required="true"' : ""} autocomplete="off" spellcheck="false" ${
+                    togglesLocked ? "disabled" : ""
+                  } />
+                  ${toolsHtml}
+                </div>
               </div>`;
             })
             .join("")}
@@ -1062,11 +1141,58 @@ function render() {
   });
 
   const textInputEls = Array.from(root.querySelectorAll<HTMLInputElement>("input[data-text-input]"));
+  const syncInputTools = (inp: HTMLInputElement) => {
+    const id = inp.dataset.textInput;
+    if (!id) return;
+    const hasVal = inp.value.length > 0;
+    const wrap = inp.closest<HTMLElement>(".al-input-wrap");
+    wrap?.classList.toggle("has-value", hasVal);
+    const tools = wrap?.querySelector<HTMLElement>("[data-input-tools]");
+    if (tools) tools.toggleAttribute("hidden", hasVal);
+  };
+
+  const applyInputExample = (inp: HTMLInputElement, selectAll = false) => {
+    const id = inp.dataset.textInput;
+    const example = inp.dataset.example ?? "";
+    if (!id || !example || inp.disabled || inp.readOnly || inp.value !== "") return false;
+    inp.value = example;
+    inputState.set(id, example);
+    syncInputTools(inp);
+    const errEl = root.querySelector(".al-error");
+    if (errEl) {
+      errorText = "";
+      errEl.remove();
+    }
+    inp.focus();
+    if (selectAll) {
+      inp.select();
+    } else {
+      const len = example.length;
+      inp.setSelectionRange(len, len);
+    }
+    announceStatus(
+      selectAll
+        ? isZh
+          ? "无法自动复制，已填入并选中示例，请按 Ctrl+C / ⌘C 复制"
+          : "Auto-copy unavailable — example selected, press Ctrl+C / ⌘C"
+        : isZh
+        ? `已填入示例：${example}`
+        : `Filled example: ${example}`
+    );
+    return true;
+  };
+
   textInputEls.forEach((inp, idx) => {
+    const id = inp.dataset.textInput ?? "";
+    const wrap = inp.closest<HTMLElement>(".al-input-wrap");
+    const fillBtn = wrap?.querySelector<HTMLButtonElement>("[data-input-fill]");
+    const copyBtn = wrap?.querySelector<HTMLButtonElement>("[data-input-copy]");
+    let copyRequestSeq = 0;
+
     inp.addEventListener("input", () => {
-      const id = inp.dataset.textInput;
       if (!id) return;
       inputState.set(id, inp.value);
+      syncInputTools(inp);
       const errEl = root.querySelector(".al-error");
       if (errEl) {
         errorText = "";
@@ -1074,7 +1200,35 @@ function render() {
       }
     });
     inp.addEventListener("keydown", (e) => {
-      if (e.isComposing) return;
+      if (e.isComposing || e.keyCode === 229 || inp.disabled) return;
+      if (
+        e.key === "Tab" &&
+        !e.shiftKey &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        !e.metaKey &&
+        inp.value === "" &&
+        inp.dataset.example
+      ) {
+        if (applyInputExample(inp, false)) {
+          e.preventDefault();
+          return;
+        }
+      }
+      if (
+        (e.ctrlKey || e.metaKey) &&
+        !e.altKey &&
+        !e.shiftKey &&
+        e.key.toLowerCase() === "c" &&
+        inp.value === "" &&
+        inp.dataset.example &&
+        copyBtn &&
+        !(window.getSelection?.()?.toString() ?? "")
+      ) {
+        e.preventDefault();
+        copyBtn.click();
+        return;
+      }
       if (e.key === "Escape") {
         e.preventDefault();
         inp.blur();
@@ -1090,6 +1244,53 @@ function render() {
         const primary = payload?.actions.find((a) => a.tone === "primary") ?? payload?.actions[0];
         if (primary) void handleAction(primary);
       }
+    });
+
+    fillBtn?.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      applyInputExample(inp, false);
+    });
+
+    copyBtn?.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const example = inp.dataset.example ?? "";
+      if (!example || inp.disabled) return;
+      const requestSeq = ++copyRequestSeq;
+      const gen = resultGeneration;
+      const defaultCopyTitle = isZh ? "复制示例（空框按 Ctrl+C / ⌘C）" : "Copy example (Ctrl+C / ⌘C when empty)";
+      void copyTextToClipboard(example).then((copied) => {
+        if (requestSeq !== copyRequestSeq || gen !== resultGeneration || !document.contains(copyBtn)) return;
+        if (!copied) {
+          const active = document.activeElement;
+          const movedToOtherControl =
+            active instanceof HTMLElement &&
+            active !== document.body &&
+            active !== inp &&
+            active !== copyBtn &&
+            !active.classList.contains("al-card");
+          if (movedToOtherControl || !applyInputExample(inp, true)) {
+            announceStatus(isZh ? "当前视图限制自动复制示例" : "Automatic copy unavailable in this view");
+          }
+          return;
+        }
+        const prevTimer = copyFeedbackTimers.get(id);
+        if (prevTimer !== undefined) window.clearTimeout(prevTimer);
+        copyBtn.classList.add("is-copied");
+        copyBtn.innerHTML = ICONS.check;
+        const copiedLabel = isZh ? "已复制示例" : "Example copied";
+        copyBtn.title = copiedLabel;
+        announceStatus(copiedLabel);
+        const timer = window.setTimeout(() => {
+          copyFeedbackTimers.delete(id);
+          if (!document.contains(copyBtn)) return;
+          copyBtn.classList.remove("is-copied");
+          copyBtn.innerHTML = ICONS.copy;
+          copyBtn.title = defaultCopyTitle;
+        }, 1400);
+        copyFeedbackTimers.set(id, timer);
+      });
     });
   });
 

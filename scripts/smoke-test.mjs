@@ -84,6 +84,11 @@ if (
   !content.text.includes("al-choices") ||
   !content.text.includes("al-chip-group") ||
   !content.text.includes("al-inputs") ||
+  !content.text.includes("al-input-wrap") ||
+  !content.text.includes("al-input-tools") ||
+  !content.text.includes("al-input-fill") ||
+  !content.text.includes("al-input-copy") ||
+  !content.text.includes("data-example") ||
   !content.text.includes("al-input") ||
   !content.text.includes("al-custom-row") ||
   !content.text.includes("al-custom-input") ||
