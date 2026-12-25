@@ -497,10 +497,13 @@ describe("pre-invocation-hook", () => {
 
   it("16. REMINDER_MESSAGE surfaces skill matching, L2/L3 orchestration cues, and hard/swarm guardrails", () => {
     for (const token of [
+      "do NOT skip if manual follow-up steps, leftover workspace items, or a long-session handoff still apply",
       "routine L0 work gets 0 skills",
       "never suggest `ship` with unresolved conflicts",
       "external third-party/paid API skills",
       "restricted or privacy-protected repos",
+      "independent `autonomous-loop` opt-in slot",
+      "ignoring its `Auto-activate ONLY` guard for clickable cards",
       "run-workflow",
       "Wave/Phase titles alone do not trigger L3",
       "L3 takes precedence over L2",
