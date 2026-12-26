@@ -940,4 +940,25 @@ describe("stop-hook", () => {
     ]);
     assert.equal(evaluateStop(baseEvent(dir4, tp4)).decision, "continue");
   });
+
+  it("25. DECK_RECOVERY_REASON surfaces composite autonomous-loop Contract Draft, topology hints, and native swarm guardrails", () => {
+    for (const token of [
+      "independent `autonomous-loop` opt-in pill as an outer control loop composing with inner parallel `invoke_subagent`, lightweight `run-workflow`, or skill-instructed `T2_swarm` native `swarm` waves",
+      "ignoring its `Auto-activate ONLY` guard for clickable cards",
+      "Contract Draft",
+      "verifiable acceptance checks",
+      "recommended execution topology (`T0_serial / T1_parallel (invoke_subagent) / T2_multiwave (lightweight run-workflow) / T2_swarm (skill-instructed native swarm board for persistent multi-role waves)`)",
+      "human-only deferral list",
+      "local-only on protected repos",
+      "Stage 0 verifies and freezes the draft rather than treating the pill as blank authorization for external writes",
+      "never call the native `swarm` tool unprompted",
+      "explicitly skill-instructed `autonomous-loop` `T2_swarm` wave",
+      "never put bare slash commands in `prompt`",
+    ]) {
+      assert.ok(
+        DECK_RECOVERY_REASON.includes(token),
+        `Expected DECK_RECOVERY_REASON to include ${JSON.stringify(token)}`
+      );
+    }
+  });
 });

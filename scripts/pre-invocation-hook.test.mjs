@@ -503,7 +503,14 @@ describe("pre-invocation-hook", () => {
       "external third-party/paid API skills",
       "restricted or privacy-protected repos",
       "independent `autonomous-loop` opt-in slot",
+      "outer control loop that composes with inner parallel `invoke_subagent`, lightweight `run-workflow`, or skill-instructed `T2_swarm` native `swarm` waves",
       "ignoring its `Auto-activate ONLY` guard for clickable cards",
+      "Contract Draft",
+      "verifiable acceptance checks",
+      "recommended execution topology (`T0_serial / T1_parallel (invoke_subagent) / T2_multiwave (lightweight run-workflow) / T2_swarm (skill-instructed native swarm board for persistent multi-role waves)`)",
+      "human-only deferral list",
+      "local-only on protected repos",
+      "Stage 0 verifies and freezes the draft rather than treating the pill as blank authorization for external writes",
       "run-workflow",
       "Wave/Phase titles alone do not trigger L3",
       "L3 takes precedence over L2",
@@ -513,6 +520,7 @@ describe("pre-invocation-hook", () => {
       "never repeat an ignored hint",
       "never bare slash commands in `prompt`",
       "never call `swarm` unprompted",
+      "explicitly skill-instructed `autonomous-loop` `T2_swarm` wave",
     ]) {
       assert.ok(
         REMINDER_MESSAGE.includes(token),
