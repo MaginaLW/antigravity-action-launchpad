@@ -8,7 +8,9 @@ export interface DeckBridge {
   app: App | null;
   isPreview: boolean;
   canMessage: boolean;
+  canCallServerTool: boolean;
   sendMessage: (text: string, spawnNew?: boolean) => Promise<void>;
+  callServerTool: (name: string, args: Record<string, unknown>) => Promise<any>;
 }
 
 declare global {
@@ -18,6 +20,7 @@ declare global {
       surface?: "inline" | "aux_pane" | "global";
       initialResult?: any;
       onSendMessage?: (text: string, spawnNew?: boolean) => void;
+      onCallServerTool?: (name: string, args: Record<string, unknown>) => any;
     };
   }
 }
@@ -50,8 +53,12 @@ export async function connectDeckApp(
       app: null,
       isPreview: true,
       canMessage: !isGlobal,
+      canCallServerTool: true,
       sendMessage: async (text, spawnNew) => {
         mock.onSendMessage?.(text, spawnNew);
+      },
+      callServerTool: async (name, args) => {
+        return await mock.onCallServerTool?.(name, args);
       },
     };
     if (mock.initialResult) {
@@ -93,6 +100,7 @@ export async function connectDeckApp(
     app,
     isPreview: false,
     canMessage: Boolean(caps.message),
+    canCallServerTool: Boolean(caps.serverTools),
     sendMessage: async (text, spawnNew = false) => {
       const payload: any = {
         role: "user",
@@ -102,6 +110,10 @@ export async function connectDeckApp(
         payload._meta = { "com.google.antigravity/message": { target: "new" } };
       }
       await app.sendMessage(payload);
+    },
+    callServerTool: async (name, args) => {
+      if (!caps.serverTools) return { structuredContent: { ok: false } };
+      return await app.callServerTool({ name, arguments: args });
     },
   };
 }
@@ -155,6 +167,13 @@ export const ICONS = {
   ),
   statusDone: svgIcon(
     `<circle cx="8" cy="8" r="5.5"/><path d="m5.6 8.15 1.65 1.65 3.35-3.45"/>`
+  ),
+  bolt: svgIcon(
+    `<path d="M9 1.75 3.75 9h4l-.75 5.25L12.25 7h-4L9 1.75Z"/>`
+  ),
+  close: svgIcon(
+    `<path d="m4.5 4.5 7 7M11.5 4.5l-7 7"/>`,
+    14
   ),
 };
 

@@ -1,6 +1,6 @@
 {
   "name": "antigravity-action-launchpad",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "description": "Native inline chat Action Launchpad MCP App for Antigravity — ultra-compact 1-line suggestion pills, ChoicePicker chips, inline text inputs, checkboxes, and 2-step approval gates.",
   "license": "MIT",
   "private": true,
@@ -10,7 +10,7 @@
   },
   "scripts": {
     "build": "node scripts/build.mjs",
-    "test": "node scripts/smoke-test.mjs && node --test scripts/input-example.test.mjs scripts/pre-invocation-hook.test.mjs scripts/stop-hook.test.mjs"
+    "test": "node scripts/smoke-test.mjs && node --test scripts/input-example.test.mjs scripts/pre-invocation-hook.test.mjs scripts/stop-hook.test.mjs scripts/routing-policy.test.mjs scripts/ui-orchestration.test.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/ext-apps": "^1.0.1",

@@ -9,6 +9,21 @@
       }
     ]
   },
+  "action-launchpad-context": {
+    "enabled": true,
+    "PreToolUse": [
+      {
+        "matcher": "call_mcp_tool|deck_actions",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node scripts/pre-tool-context-hook.mjs",
+            "timeout": 3
+          }
+        ]
+      }
+    ]
+  },
   "action-launchpad-stop-guard": {
     "enabled": true,
     "Stop": [

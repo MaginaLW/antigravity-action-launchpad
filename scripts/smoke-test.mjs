@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -5,10 +7,15 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
+const smokeDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "al-smoke-data-"));
 
 const uiTransport = new StdioClientTransport({
   command: process.execPath,
-  args: ["--no-warnings=ExperimentalWarning", path.join(ROOT, "dist", "server.mjs")],
+  args: [
+    "--no-warnings=ExperimentalWarning",
+    path.join(ROOT, "dist", "server.mjs"),
+    `--data-dir=${smokeDataDir}`,
+  ],
 });
 
 const client = new Client(
@@ -28,42 +35,42 @@ await client.connect(uiTransport);
 const { tools } = await client.listTools();
 console.log(`Tools registered (${tools.length}):`, tools.map((t) => t.name).join(", "));
 
-if (tools.length !== 1 || tools[0].name !== "deck_actions") {
-  throw new Error(`Expected only deck_actions tool, got: ${tools.map((t) => t.name).join(", ")}`);
+const deckTool = tools.find((t) => t.name === "deck_actions");
+const dismissTool = tools.find((t) => t.name === "deck_dismiss_orchestration");
+if (!deckTool || !dismissTool || tools.length !== 2) {
+  throw new Error(`Expected deck_actions + app-only deck_dismiss_orchestration, got: ${tools.map((t) => t.name).join(", ")}`);
 }
-const uri = tools[0]._meta?.ui?.resourceUri;
+const dismissVis = dismissTool._meta?.ui?.visibility;
+if (!Array.isArray(dismissVis) || dismissVis.length !== 1 || dismissVis[0] !== "app") {
+  throw new Error(`deck_dismiss_orchestration must be app-only (visibility: ['app']), got: ${JSON.stringify(dismissVis)}`);
+}
+const uri = deckTool._meta?.ui?.resourceUri;
 if (uri !== "ui://antigravity-action-launchpad/actions.html") {
   throw new Error(`Unexpected resourceUri: ${uri}`);
 }
-if (tools[0]._meta?.["com.google.antigravity/ui"]?.entrypoints) {
+if (deckTool._meta?.["com.google.antigravity/ui"]?.entrypoints) {
   throw new Error("deck_actions should stay inline-only (no sidebar or side pane entrypoints)");
 }
-if (!tools[0].inputSchema?.properties?.actions?.items?.properties?.skill) {
+if (!deckTool.inputSchema?.properties?.actions?.items?.properties?.skill) {
   throw new Error("deck_actions inputSchema is missing optional actions[].skill property");
 }
-const desc = String(tools[0].description ?? "");
+if (!deckTool.inputSchema?.properties?.taskState?.properties?.remaining) {
+  throw new Error("deck_actions inputSchema is missing taskState.remaining property");
+}
+const desc = String(deckTool.description ?? "");
 for (const token of [
-  "routine L0 tasks take 0 skills",
+  "ALWAYS pass `taskState`",
+  "done|trivial|blocked|single|multi_step",
+  "none|independent|multi_wave",
+  "autonomous-loop",
+  "Swarm (T2_swarm)",
+  "3-field Stage 0 seed",
+  "0 skills on routine L0",
   "never suggest `ship` with unresolved conflicts",
   "external third-party/paid API skills",
   "restricted or privacy-protected repos",
-  "independent `autonomous-loop` opt-in slot",
-  "outer control loop that composes with inner parallel `invoke_subagent`, lightweight `run-workflow`, or skill-instructed `T2_swarm` native `swarm` waves",
-  "ignoring its `Auto-activate ONLY` guard for clickable cards",
-  "Contract Draft",
-  "verifiable acceptance checks",
-  "recommended execution topology (`T0_serial / T1_parallel (invoke_subagent) / T2_multiwave (lightweight run-workflow) / T2_swarm (skill-instructed native swarm board for persistent multi-role waves)`)",
-  "human-only deferral list",
-  "keeping protected repos local-only",
-  "Stage 0 verifies and freezes the draft rather than treating the pill as blank authorization for external writes",
-  "run-workflow",
-  "Wave/Phase labels alone do not trigger L3",
-  "invoke_subagent",
-  "not yet shown for this task",
-  "never repeat an ignored hint",
-  "never put bare slash commands in `prompt`",
-  "never call the native `swarm` tool unprompted",
-  "explicitly skill-instructed `autonomous-loop` `T2_swarm` wave",
+  "never bare slash commands",
+  "never call native `swarm` unprompted",
 ]) {
   if (!desc.includes(token)) {
     throw new Error(`deck_actions description is missing expected routing/guardrail cue: ${token}`);
@@ -102,9 +109,12 @@ if (
   !content.text.includes("al-input") ||
   !content.text.includes("al-custom-row") ||
   !content.text.includes("al-custom-input") ||
-  !content.text.includes("al-custom-send")
+  !content.text.includes("al-custom-send") ||
+  !content.text.includes("al-orch-strip") ||
+  !content.text.includes("al-orch-copy") ||
+  !content.text.includes("al-orch-dismiss")
 ) {
-  throw new Error("Built actions.html is missing Flush Command List, ChoicePicker, TextInput, CustomReply, or Live Inspector hooks");
+  throw new Error("Built actions.html is missing Flush Command List, Orchestration Strip, ChoicePicker, TextInput, CustomReply, or Live Inspector hooks");
 }
 console.log(`  OK resource ${resources[0].uri} (${(content.text.length / 1024).toFixed(1)} KB, ${content.mimeType})`);
 
@@ -320,12 +330,84 @@ if (
 }
 console.log("  OK deck_actions supports allowCustom and customPlaceholder");
 
+// End-to-end deterministic taskState -> combined Loop + Swarm orchestration strip + app-only dismiss
+const orchCheck = await client.callTool({
+  name: "deck_actions",
+  arguments: {
+    heading: "下一步建议",
+    taskState: {
+      remaining: "multi_step",
+      parallel: "multi_wave",
+      goalSeed: "完成前端 UI 与服务端路由双模块改造",
+    },
+    actions: [
+      { id: "step1", label: "先写路由单测", prompt: "运行路由单测", tone: "primary" },
+    ],
+  },
+});
+const orch = orchCheck.structuredContent?.orchestration;
+if (
+  orchCheck.isError ||
+  !orch ||
+  orch.kind !== "combined_loop_swarm" ||
+  orch.topology !== "T2_swarm" ||
+  orch.copyCommand !== "/swarm" ||
+  !orch.dismissToken ||
+  !orch.prompt.includes("autonomous-loop")
+) {
+  throw new Error(`Orchestration strip synthesis failed: ${JSON.stringify(orchCheck)}`);
+}
+const forgedDismiss = await client.callTool({
+  name: "deck_dismiss_orchestration",
+  arguments: {
+    sessionHash: orch.sessionHash,
+    goalFingerprint: orch.goalFingerprint,
+    dismissToken: "000000000000000000000000",
+  },
+});
+if (forgedDismiss.structuredContent?.ok !== false || forgedDismiss.structuredContent?.reason !== "invalid_token") {
+  throw new Error(`Expected forged dismissToken rejection, got: ${JSON.stringify(forgedDismiss)}`);
+}
+const dismissRes = await client.callTool({
+  name: "deck_dismiss_orchestration",
+  arguments: {
+    sessionHash: orch.sessionHash,
+    goalFingerprint: orch.goalFingerprint,
+    dismissToken: orch.dismissToken,
+  },
+});
+if (dismissRes.isError || dismissRes.structuredContent?.ok !== true) {
+  throw new Error(`deck_dismiss_orchestration failed: ${JSON.stringify(dismissRes)}`);
+}
+const afterDismiss = await client.callTool({
+  name: "deck_actions",
+  arguments: {
+    heading: "下一步建议",
+    taskState: {
+      remaining: "multi_step",
+      parallel: "multi_wave",
+      goalSeed: "完成前端 UI 与服务端路由双模块改造",
+    },
+    actions: [
+      { id: "step1", label: "先写路由单测", prompt: "运行路由单测", tone: "primary" },
+    ],
+  },
+});
+if (afterDismiss.structuredContent?.orchestration) {
+  throw new Error(`Expected dismissed goal to stay suppressed, got: ${JSON.stringify(afterDismiss.structuredContent.orchestration)}`);
+}
+console.log("  OK deck_actions taskState synthesis, T2_swarm handoff, and app-only silent dismissal");
+
 await client.close();
 
 // Non-UI host check (e.g. Antigravity IDE, Antigravity CLI, or plain-text MCP clients)
 const plainTransport = new StdioClientTransport({
   command: process.execPath,
-  args: ["--no-warnings=ExperimentalWarning", path.join(ROOT, "dist", "server.mjs")],
+  args: [
+    "--no-warnings=ExperimentalWarning",
+    path.join(ROOT, "dist", "server.mjs"),
+    `--data-dir=${smokeDataDir}`,
+  ],
 });
 const plainClient = new Client({ name: "deck-smoke-test-plain", version: "1.0.0" });
 await plainClient.connect(plainTransport);
@@ -461,5 +543,24 @@ if (
 }
 console.log("  OK non-UI host skill fallback avoids duplicates and handles substring collisions");
 
+const fallbackOrch = await plainClient.callTool({
+  name: "deck_actions",
+  arguments: {
+    heading: "Next Steps",
+    taskState: { remaining: "multi_step", parallel: "multi_wave", goalSeed: "Migrate API & UI" },
+    actions: [{ id: "a1", label: "Run tests", prompt: "Run tests", tone: "primary" }],
+  },
+});
+const fallbackOrchText = fallbackOrch.content?.[0]?.text ?? "";
+if (
+  fallbackOrch.isError ||
+  !fallbackOrchText.includes("Orchestration: Autonomous Loop + Swarm") ||
+  !fallbackOrchText.includes("Direct command: /swarm")
+) {
+  throw new Error(`Non-UI host orchestration fallback failed:\n${fallbackOrchText}`);
+}
+console.log("  OK non-UI host includes Orchestration + Direct command fallback");
+
 await plainClient.close();
+fs.rmSync(smokeDataDir, { recursive: true, force: true });
 console.log("ALL MCP SMOKE TESTS PASSED.");
