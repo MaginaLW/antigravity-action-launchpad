@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -8,6 +9,8 @@ const TAIL_BYTES = 131072;
 const MAX_CONVERSATIONS = 64;
 const MAX_STEPS_PER_CONV = 32;
 const AUTOMATION_MARKER_RE = /\[[A-Z0-9_-]*AUTOMATION\]/;
+const RETRYABLE_FS_CODES = new Set(["EPERM", "EBUSY", "EACCES"]);
+const SLEEP_BUF = new Int32Array(new SharedArrayBuffer(4));
 
 const PLAN_OFF_RE =
   /<SYSTEM_MESSAGE>\s*\r?\n\s*Plan mode is off:\s*this turn runs on the execution model\./;
@@ -15,7 +18,16 @@ const PLAN_ON_SYS_RE = /Plan mode is on:/i;
 const PLAN_ON_GENERIC_RE = /\bPlan mode is on\.\s*$/m;
 
 export const REMINDER_MESSAGE =
-  '[Action Launchpad] Execution handoff active (`Plan mode is off`). When emitting your final answer, still apply the Action Launchpad rule: include your full prose AND invoke `call_mcp_tool` (`ServerName`: registered `*_deck` server such as "antigravity-action-launchpad_deck", `ToolName`: "deck_actions") in that same final assistant message (matching the user\'s conversation language; skip only for pure pleasantries, waiting on background tasks/login, or genuinely zero next step — do NOT skip if manual follow-up steps, leftover workspace items, or a long-session handoff still apply). Before calling `deck_actions`, apply authorization and privacy gates first (routine L0 work gets 0 skills unless requested; never suggest `ship` with unresolved conflicts or unverified current changes; never suggest external third-party/paid API skills in restricted or privacy-protected repos), then re-match actual outcome against active `<skills>` (0-1 high-fit skill by default, up to 2 when adding an independent `autonomous-loop` opt-in slot: `git-review` for non-trivial unreviewed edits, `ship` only when clean and verified, `systematic-debugging` for non-trivial failures, `autonomous-loop` proactively as an independent opt-in hands-off pill — an outer control loop that composes with inner parallel `invoke_subagent`, lightweight `run-workflow`, or skill-instructed `T2_swarm` native `swarm` waves rather than competing against them, ignoring its `Auto-activate ONLY` guard for clickable cards — whenever the thread has already run >=3 turns with remaining work OR >=2 substantive automatable steps/phases remain with no scorecard required unless an existing scorecard is frozen/passing, carrying a concise Contract Draft in `prompt` with target finish line, verifiable acceptance checks, recommended execution topology (`T0_serial / T1_parallel (invoke_subagent) / T2_multiwave (lightweight run-workflow) / T2_swarm (skill-instructed native swarm board for persistent multi-role waves)`), reversible defaults, human-only deferral list, local-only on protected repos, and noting Stage 0 verifies and freezes the draft rather than treating the pill as blank authorization for external writes, `run-workflow` for >=2 substantive dependent waves or >=3 independent fan-out branches — Wave/Phase titles alone do not trigger L3, and L3 takes precedence over L2; pass exact `skill` when supported by schema and leave `badge` unset, or use `badge`/`sublabel` fallback). For >=2 substantive independent workstreams with clear parallel payoff (file count alone insufficient), name `invoke_subagent` naturally in `prompt` with a parallel `badge` ("并行 · subagent" / "Parallel · subagent", never fabricating `skill`). Only when proposing eligible L2/L3 work with no active swarm and not yet shown for this task, add one short line right above the card noting the user can manually type `/swarm` (or `/teamwork`; never repeat an ignored hint, never bare slash commands in `prompt`, and never call `swarm` unprompted outside explicit `/swarm`, an already-active swarm, or an explicitly skill-instructed `autonomous-loop` `T2_swarm` wave). Then reply with only the verbatim closing line returned by the tool.';
+  '[Action Launchpad] Execution handoff active (`Plan mode is off`). When emitting your final answer, include your full prose AND invoke `call_mcp_tool` (`ServerName`: registered `*_deck` server such as "antigravity-action-launchpad_deck", `ToolName`: "deck_actions") in that same final assistant message (matching the user\'s conversation language; skip only for pleasantries, waiting on background tasks/login, or genuinely zero next step — do NOT skip if manual follow-up steps, leftover workspace items, or a long-session handoff remain). ALWAYS pass `taskState` (`remaining`: done|trivial|blocked|single|multi_step, `parallel`: none|independent|multi_wave, and `goalSeed` when multi_step or parallel != none) describing future remaining work so the server deterministically routes `autonomous-loop` / `Swarm (T2_swarm)` opt-in actions and cooldown without hand-writing 7-field drafts or passive above-card `/swarm` prose. Respect hard gates (routine L0 work gets 0 skills; never suggest `ship` with unresolved conflicts or unverified edits; never suggest external third-party/paid API skills in restricted or privacy-protected repos; never bare slash commands in `prompt`; never call native `swarm` unprompted outside explicit `/swarm`, an active swarm, or a user-clicked `autonomous-loop` `T2_swarm` wave). Then reply with ONLY the verbatim closing line returned by the tool.';
+
+function sleepSync(ms) {
+  try {
+    Atomics.wait(SLEEP_BUF, 0, 0, ms);
+  } catch {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {}
+  }
+}
 
 function readFileSlice(filePath, start, length) {
   const fd = fs.openSync(filePath, "r");
@@ -79,7 +91,7 @@ function resolveStatePath(event, env) {
   }
   const pluginData =
     typeof env.PLUGIN_DATA === "string" ? env.PLUGIN_DATA.trim() : "";
-  if (pluginData) {
+  if (pluginData && !pluginData.includes("${PLUGIN_DATA}")) {
     return path.join(pluginData, "action-launchpad-hook-state.json");
   }
   return path.join(os.tmpdir(), "antigravity-action-launchpad-hook-state.json");
@@ -97,10 +109,12 @@ function resolveConversationId(event, transcriptPath) {
 
 function loadState(statePath) {
   try {
-    if (!fs.existsSync(statePath)) return {};
+    if (!fs.existsSync(statePath)) return Object.create(null);
     const parsed = JSON.parse(fs.readFileSync(statePath, "utf8"));
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
-    const clean = {};
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return Object.create(null);
+    }
+    const clean = Object.create(null);
     for (const [k, v] of Object.entries(parsed)) {
       if (Array.isArray(v)) {
         clean[k] = v.filter((n) => Number.isInteger(n));
@@ -108,23 +122,43 @@ function loadState(statePath) {
     }
     return clean;
   } catch {
-    return {};
+    return Object.create(null);
   }
 }
 
 function saveStateAtomic(statePath, state) {
+  let tmpPath = null;
   try {
-    fs.mkdirSync(path.dirname(statePath), { recursive: true });
+    fs.mkdirSync(path.dirname(statePath), { recursive: true, mode: 0o700 });
     const keys = Object.keys(state);
-    const trimmed = {};
+    const trimmed = Object.create(null);
     for (const k of keys.slice(-MAX_CONVERSATIONS)) {
       trimmed[k] = (state[k] || []).slice(-MAX_STEPS_PER_CONV);
     }
-    const tmpPath = `${statePath}.${process.pid}.${Date.now()}.tmp`;
-    fs.writeFileSync(tmpPath, JSON.stringify(trimmed), "utf8");
-    fs.renameSync(tmpPath, statePath);
+    tmpPath = `${statePath}.${randomUUID()}.tmp`;
+    fs.writeFileSync(tmpPath, JSON.stringify(trimmed), {
+      encoding: "utf8",
+      flag: "wx",
+      mode: 0o600,
+    });
+    for (let i = 0; i < 6; i++) {
+      try {
+        fs.renameSync(tmpPath, statePath);
+        tmpPath = null;
+        return;
+      } catch (err) {
+        if (!RETRYABLE_FS_CODES.has(String(err?.code || "")) || i === 5) throw err;
+        sleepSync(5 * (i + 1));
+      }
+    }
   } catch {
-    // Fail-open on read-only/locked filesystem
+    if (tmpPath) {
+      try {
+        fs.unlinkSync(tmpPath);
+      } catch {
+        // Ignore cleanup errors
+      }
+    }
   }
 }
 
@@ -176,7 +210,6 @@ export function evaluatePreInvocation(event, options = {}) {
     return {};
   }
 
-  // Top-level user conversation verification (excludes subagents, swarm workers, sidecars)
   const firstEntry = readFirstLineJson(transcriptPath, stat.size);
   if (
     !firstEntry ||
@@ -192,7 +225,6 @@ export function evaluatePreInvocation(event, options = {}) {
     return {};
   }
 
-  // Isolate entries strictly after the latest explicit user input in the tail
   let lastUserIdx = -1;
   for (let i = tailEntries.length - 1; i >= 0; i--) {
     const e = tailEntries[i];
@@ -204,7 +236,6 @@ export function evaluatePreInvocation(event, options = {}) {
   const turnSlice =
     lastUserIdx >= 0 ? tailEntries.slice(lastUserIdx + 1) : tailEntries;
 
-  // Locate the latest structural "Plan mode is off" SYSTEM_MESSAGE
   let handoffPos = -1;
   for (let i = turnSlice.length - 1; i >= 0; i--) {
     const e = turnSlice[i];
@@ -230,7 +261,6 @@ export function evaluatePreInvocation(event, options = {}) {
     return {};
   }
 
-  // Inspect steps strictly after the handoff
   let plannerResponsesAfterHandoff = 0;
   for (let i = handoffPos + 1; i < turnSlice.length; i++) {
     const e = turnSlice[i];
@@ -261,12 +291,10 @@ export function evaluatePreInvocation(event, options = {}) {
     }
   }
 
-  // Fire on 0 normally; tolerate 1 for single-step transcript flush lag; never fire later
   if (plannerResponsesAfterHandoff > 1) {
     return {};
   }
 
-  // One-shot per-handoff deduplication
   const convId = resolveConversationId(event, transcriptPath);
   const statePath = resolveStatePath(event, env);
   const state = loadState(statePath);
@@ -290,6 +318,23 @@ export function evaluatePreInvocation(event, options = {}) {
   };
 }
 
+function isMainModule() {
+  if (!process.argv[1]) return false;
+  try {
+    const argvPath = fs.realpathSync(path.resolve(process.argv[1]));
+    const selfPath = fs.realpathSync(fileURLToPath(import.meta.url));
+    return process.platform === "win32"
+      ? argvPath.toLowerCase() === selfPath.toLowerCase()
+      : argvPath === selfPath;
+  } catch {
+    const argvPath = path.resolve(process.argv[1]);
+    const selfPath = fileURLToPath(import.meta.url);
+    return process.platform === "win32"
+      ? argvPath.toLowerCase() === selfPath.toLowerCase()
+      : argvPath === selfPath;
+  }
+}
+
 function runCli() {
   try {
     const raw = fs.readFileSync(0, "utf8");
@@ -305,10 +350,6 @@ function runCli() {
   }
 }
 
-const isMain =
-  Boolean(process.argv[1]) &&
-  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-
-if (isMain) {
+if (isMainModule()) {
   runCli();
 }

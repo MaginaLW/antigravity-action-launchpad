@@ -4,7 +4,8 @@
       "command": "node",
       "args": [
         "--no-warnings=ExperimentalWarning",
-        "${PLUGIN_ROOT}/dist/server.mjs"
+        "${PLUGIN_ROOT}/dist/server.mjs",
+        "--data-dir=${PLUGIN_DATA}"
       ]
     }
   }

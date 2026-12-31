@@ -1339,6 +1339,119 @@ body.inline-mode {
   }
 }
 
+/* Dedicated Loop / Swarm Orchestration Strip (zero slot competition, never folded into +N more) */
+.al-orch-strip {
+  border-top: 1px solid color-mix(in srgb, var(--signal-primary) 24%, var(--bd));
+  background: color-mix(in srgb, var(--signal-primary) 4.5%, var(--bg-2));
+}
+
+.al-orch-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px 2px 0;
+  min-width: 0;
+}
+
+.al-orch-btn {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px 6px 14px;
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--t-fast);
+}
+
+.al-orch-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--signal-primary) 7%, transparent);
+}
+
+.al-orch-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.al-orch-kbd {
+  border-color: color-mix(in srgb, var(--signal-primary) 42%, var(--bd));
+  color: var(--signal-primary);
+  background: color-mix(in srgb, var(--signal-primary) 10%, var(--bg-2));
+}
+
+.al-orch-ico {
+  display: inline-flex;
+  align-items: center;
+  color: var(--signal-primary);
+  flex-shrink: 0;
+}
+
+.al-orch-badge {
+  color: var(--signal-primary);
+  border-color: color-mix(in srgb, var(--signal-primary) 34%, transparent);
+  background: color-mix(in srgb, var(--signal-primary) 9%, var(--bg-2));
+}
+
+.al-orch-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.al-orch-tool {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: var(--r-pill);
+  border: 1px solid color-mix(in srgb, var(--bd) 85%, transparent);
+  background: var(--bg-2);
+  color: var(--fg-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color var(--t-fast), border-color var(--t-fast), color var(--t-fast);
+}
+
+.al-orch-tool:hover:not(:disabled) {
+  color: var(--fg);
+  border-color: var(--bd-strong);
+  background: color-mix(in srgb, var(--fg) 4%, var(--bg-2));
+}
+
+.al-orch-tool.is-copied {
+  color: var(--signal-nominal);
+  border-color: color-mix(in srgb, var(--signal-nominal) 40%, transparent);
+  background: color-mix(in srgb, var(--signal-nominal) 10%, var(--bg-2));
+}
+
+.al-orch-dismiss {
+  width: 22px;
+  padding: 0;
+  justify-content: center;
+  border-color: transparent;
+  background: transparent;
+}
+
+.al-orch-inline {
+  padding: 0 14px 8px 42px;
+}
+
+.al-card.is-all-expanded .al-orch-strip .al-row-inline-wrap {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
 /* Bottom Decision Inspector hidden at rest to match native ask_question compactness;
    Details / 详情 (key D) expands inline drawers under each row on demand. */
 .al-inspector {

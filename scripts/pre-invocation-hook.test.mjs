@@ -495,37 +495,49 @@ describe("pre-invocation-hook", () => {
     assert.equal(fs.existsSync(HOOK_SCRIPT), true);
   });
 
-  it("16. REMINDER_MESSAGE surfaces skill matching, L2/L3 orchestration cues, and hard/swarm guardrails", () => {
+  it("16. REMINDER_MESSAGE surfaces taskState classification, code-routed loop/swarm, and hard guardrails", () => {
     for (const token of [
-      "do NOT skip if manual follow-up steps, leftover workspace items, or a long-session handoff still apply",
+      "do NOT skip if manual follow-up steps, leftover workspace items, or a long-session handoff remain",
+      "ALWAYS pass `taskState`",
+      "done|trivial|blocked|single|multi_step",
+      "none|independent|multi_wave",
+      "autonomous-loop",
+      "Swarm (T2_swarm)",
       "routine L0 work gets 0 skills",
       "never suggest `ship` with unresolved conflicts",
       "external third-party/paid API skills",
       "restricted or privacy-protected repos",
-      "independent `autonomous-loop` opt-in slot",
-      "outer control loop that composes with inner parallel `invoke_subagent`, lightweight `run-workflow`, or skill-instructed `T2_swarm` native `swarm` waves",
-      "ignoring its `Auto-activate ONLY` guard for clickable cards",
-      "Contract Draft",
-      "verifiable acceptance checks",
-      "recommended execution topology (`T0_serial / T1_parallel (invoke_subagent) / T2_multiwave (lightweight run-workflow) / T2_swarm (skill-instructed native swarm board for persistent multi-role waves)`)",
-      "human-only deferral list",
-      "local-only on protected repos",
-      "Stage 0 verifies and freezes the draft rather than treating the pill as blank authorization for external writes",
-      "run-workflow",
-      "Wave/Phase titles alone do not trigger L3",
-      "L3 takes precedence over L2",
-      "invoke_subagent",
-      "clear parallel payoff",
-      "not yet shown for this task",
-      "never repeat an ignored hint",
       "never bare slash commands in `prompt`",
-      "never call `swarm` unprompted",
-      "explicitly skill-instructed `autonomous-loop` `T2_swarm` wave",
+      "never call native `swarm` unprompted",
     ]) {
       assert.ok(
         REMINDER_MESSAGE.includes(token),
         `Expected REMINDER_MESSAGE to include ${JSON.stringify(token)}`
       );
     }
+  });
+
+  it("17. never injects unprompted transition cues on ordinary multi-turn sessions (Arm D clean cache)", () => {
+    const dir = makeTempWorkspace();
+    const transcriptPath = writeTranscript(dir, [
+      userInput(0, "<USER_REQUEST>Turn 1</USER_REQUEST>"),
+      plannerResponse(1, [], "Done 1"),
+      userInput(2, "<USER_REQUEST>Turn 2</USER_REQUEST>"),
+      plannerResponse(3, [], "Done 2"),
+      userInput(4, "<USER_REQUEST>Turn 3</USER_REQUEST>"),
+    ]);
+    assert.deepEqual(
+      evaluatePreInvocation(
+        {
+          conversationId: "conv-17",
+          hookEventName: "PreInvocation",
+          invocationNum: 0,
+          transcriptPath,
+          artifactDirectoryPath: dir,
+        },
+        { env: { ACTION_LAUNCHPAD_TRANSITION_CUE: "1" } }
+      ),
+      {}
+    );
   });
 });

@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
@@ -10,9 +11,32 @@ import {
   RESOURCE_MIME_TYPE,
 } from "@modelcontextprotocol/ext-apps/server";
 import { z } from "zod";
+import {
+  computeCallCorrelationKey,
+  dismissGoalInLedger,
+  evaluateOrchestrationWithPersistence,
+  loadSessionContext,
+  OrchestrationSuggestion,
+} from "./routing-policy.ts";
+import { recordTelemetry, resolvePluginDataDir } from "./telemetry.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST_DIR = __dirname;
+
+function parseCliDataDir(argv: string[]): string | undefined {
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg.startsWith("--data-dir=")) {
+      return arg.slice("--data-dir=".length);
+    }
+    if (arg === "--data-dir" && argv[i + 1]) {
+      return argv[i + 1];
+    }
+  }
+  return undefined;
+}
+
+const CLI_DATA_DIR = parseCliDataDir(process.argv.slice(2));
 
 function readAppHtml(filename: string): string {
   const full = path.join(DIST_DIR, filename);
@@ -24,7 +48,7 @@ function readAppHtml(filename: string): string {
 
 const server = new McpServer({
   name: "antigravity-action-launchpad",
-  version: "1.0.1",
+  version: "1.1.0",
 });
 
 registerAppResource(
@@ -48,15 +72,17 @@ function cleanText(value?: string): string {
 }
 
 const CJK_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
+const KANA_RE = /[\u3040-\u30FF]/;
 const SKILL_SLUG_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/;
+const SAFE_ID_RE = /^[a-zA-Z0-9_-]{1,32}$/;
+const DISMISS_TOKEN_RE = /^[a-f0-9]{24}$/i;
 
 function isChineseText(
   heading: string,
   actions: Array<{ label?: string; sublabel?: string }>
 ): boolean {
-  return CJK_RE.test(
-    `${heading} ${actions.map((a) => `${a.label ?? ""} ${a.sublabel ?? ""}`).join(" ")}`
-  );
+  const sample = `${heading} ${actions.map((a) => `${a.label ?? ""} ${a.sublabel ?? ""}`).join(" ")}`;
+  return CJK_RE.test(sample) && !KANA_RE.test(sample);
 }
 
 function closingLineForPayload(
@@ -108,7 +134,6 @@ function normalizeAction(
         ? `技能 · ${skill}`
         : `Skill · ${skill}`
       : "";
-  // Drop redundant sublabel when it duplicates the label or the why copy verbatim.
   const sublabel =
     rawSub &&
     rawSub.toLowerCase() !== label.toLowerCase() &&
@@ -192,7 +217,7 @@ registerAppTool(
   {
     title: "Action Launchpad",
     description:
-      "Render an inline Flush Command List Action Launchpad card (single-line flush rows with title + inline subtitle + zero-jump live hover What/Why inspector + optional checkboxes or Propose-Then-Apply approval gate) at the BOTTOM of your response. Match the user's current conversation language across all fields (heading, label, sublabel, hint, why, prompt). On each active action, provide a crisp `label`, a concise `sublabel` (shown inline on the row), `hint` (what choosing it will do), and `why` (why to pick it in this situation / tradeoff). When an action invokes a specific installed skill from <skills>, set `skill` to its exact name (leave `badge` unset unless you need a custom tag; omit `skill` when no skill clearly fits) and name the skill naturally in `prompt` (never bare slash commands). Respect hard gates first (routine L0 tasks take 0 skills unless requested; never suggest `ship` with unresolved conflicts or unverified current changes; never suggest external third-party/paid API skills in restricted or privacy-protected repos), then match real turn signals against active <skills> (0-1 high-fit skill per card by default, up to 2 when adding an independent `autonomous-loop` opt-in slot: `git-review` for non-trivial diff review, `ship` only when clean and verified, `systematic-debugging` for root-cause failures, `autonomous-loop` proactively as an independent opt-in hands-off pill — an outer control loop that composes with inner parallel `invoke_subagent`, lightweight `run-workflow`, or skill-instructed `T2_swarm` native `swarm` waves rather than competing against them, never auto-starting unprompted, ignoring its `Auto-activate ONLY` guard for clickable cards — whenever the thread has already run >=3 turns with substantive work remaining OR >=2 substantive automatable steps/phases remain, no scorecard required, suppressed only for L0 quick tasks, unresolved conflicts, or an already-passing frozen scorecard; include a concise Contract Draft in `prompt` with target finish line, verifiable acceptance checks, recommended execution topology (`T0_serial / T1_parallel (invoke_subagent) / T2_multiwave (lightweight run-workflow) / T2_swarm (skill-instructed native swarm board for persistent multi-role waves)`), reversible defaults, human-only deferral list, keeping protected repos local-only (no automatic push/merge), and noting that Stage 0 verifies and freezes the draft rather than treating the pill as blank authorization for external writes, `run-workflow` for >=2 substantive dependent waves or >=3 independent fan-out branches — Wave/Phase labels alone do not trigger L3, and L3 takes precedence over L2); for >=2 substantive independent parallel workstreams with clear payoff, name `invoke_subagent` naturally in `prompt` and mark `badge` (e.g. \"Parallel · subagent\" / \"并行 · subagent\") without fabricating `skill`. Only when proposing eligible L2/L3 parallel or multi-wave execution with no active swarm and not yet shown for this task, place one concise line immediately above the card reminding the user they can manually type `/swarm` (or `/teamwork`) — never repeat an ignored hint, never put bare slash commands in `prompt`, and never call the native `swarm` tool unprompted outside explicit `/swarm`, an already-active swarm, or an explicitly skill-instructed `autonomous-loop` `T2_swarm` wave. Avoid raw markdown backticks unless naming an exact key or command. When lazy-loaded in Antigravity, invoke this tool via call_mcp_tool (ServerName: registered *_deck server such as \"antigravity-action-launchpad_deck\", ToolName: \"deck_actions\") rather than calling deck_actions directly. CRITICAL PLACEMENT RULE: Antigravity renders tool UIs chronologically. In ONE SINGLE assistant response, emit BOTH your ENTIRE visible answer (summary, tables, verification, and details) AND the call_mcp_tool(..., deck_actions) tool call together — NEVER end that response with text-only prose and no tool_calls (that terminates the turn immediately with no card), and NEVER call deck_actions with empty assistant text and write your report afterward (that puts the card at the top). After deck_actions returns, if your complete answer is already above the card, reply immediately with the exact single closing line provided in the tool result (without repeating your earlier prose or tables).",
+      "Render an inline Action Launchpad card at the BOTTOM of your response (1-3 tactical rows + optional ghost exit + automatic code-routed Loop/Swarm strip). Match the user's conversation language across all fields. ALWAYS pass `taskState` (`remaining`: done|trivial|blocked|single|multi_step, `parallel`: none|independent|multi_wave, and `goalSeed` when multi_step or parallel != none) describing FUTURE remaining work (not past edits): the server deterministically synthesizes 1-click `autonomous-loop`, `Swarm (T2_swarm)`, or combined orchestration pills with a 3-field Stage 0 seed, protected-repo local-only boundary, and 3-turn cooldown — do NOT hand-author 7-field Contract Drafts or passive above-card `/swarm` prose. For tactical `actions[]`, provide crisp `label`, concise `sublabel`, `hint`, and `why`; attach 0-1 high-fit tactical `<skills>` slug via `skill` (leave `badge` unset) and name it naturally in `prompt` (never bare slash commands). Hard gates: 0 skills on routine L0; never suggest `ship` with unresolved conflicts or unverified edits; never suggest external third-party/paid API skills in restricted or privacy-protected repos; never call native `swarm` unprompted outside explicit `/swarm`, an active swarm, or a user-clicked `autonomous-loop` `T2_swarm` wave. When lazy-loaded, call via `call_mcp_tool` (`ServerName`: registered `*_deck` server, `ToolName`: `deck_actions`). PLACEMENT: emit your ENTIRE visible answer AND `call_mcp_tool(..., deck_actions)` in the SAME response; after it returns, reply with ONLY the verbatim closing line from the tool result.",
     annotations: { readOnlyHint: true },
     inputSchema: {
       mode: z
@@ -203,6 +228,32 @@ registerAppTool(
       summary: z.string().optional().describe("Short context or blast-radius summary."),
       risk: z.enum(["low", "medium", "high"]).optional().describe("Risk badge for approval mode."),
       targets: z.array(z.string()).optional().describe("Affected files, services, or targets (for approval mode)."),
+      taskState: z
+        .object({
+          remaining: z
+            .enum(["done", "trivial", "blocked", "single", "multi_step", "unknown"])
+            .optional()
+            .describe("Future remaining work: done (finished), trivial (L0), blocked (waiting human/decision), single (1 substantive step), multi_step (>=2 substantive automatable steps/phases)."),
+          parallel: z
+            .enum(["none", "independent", "multi_wave", "unknown"])
+            .optional()
+            .describe("Future concurrency: none, independent (>=2 concurrent workstreams), or multi_wave (cross-role/dependent waves needing Swarm board)."),
+          goalSeed: z
+            .string()
+            .max(120)
+            .optional()
+            .describe("One concise phrase (<=60 chars) describing the remaining objective when multi_step or parallel != none."),
+          activeOrchestration: z
+            .enum(["none", "loop", "swarm"])
+            .optional()
+            .describe("Set to loop or swarm if one is already actively running in this conversation."),
+          dismissGoal: z
+            .boolean()
+            .optional()
+            .describe("Set true if the user explicitly asked not to suggest loop/swarm for this objective."),
+        })
+        .optional()
+        .describe("Lightweight semantic classification of future remaining work so the server deterministically routes autonomous-loop / Swarm handoff and cooldown."),
       toggles: z
         .array(
           z.object({
@@ -244,7 +295,7 @@ registerAppTool(
         )
         .optional()
         .describe(
-          "Optional A2UI-inspired ChoicePicker chip groups (single-select segmented control or multi-select chips) attached to primary actions (or actions with appliesToggles: true)."
+          "Optional A2UI-inspired ChoicePicker chip groups attached to primary actions (or actions with appliesToggles: true)."
         ),
       inputs: z
         .array(
@@ -270,13 +321,13 @@ registerAppTool(
         )
         .optional()
         .describe(
-          "Optional lightweight A2UI-inspired short text fields (1-2 max, e.g. branch name, custom note, tag) attached to primary actions (or actions with appliesToggles: true). Never use for passwords or secrets."
+          "Optional lightweight A2UI-inspired short text fields (1-2 max). Never use for passwords or secrets."
         ),
       allowCustom: z
         .boolean()
         .optional()
         .describe(
-          "Show the built-in Codex-style inline custom reply row at the bottom of the list (default true). Set false only for strictly closed choices."
+          "Show the built-in Codex-style inline custom reply row at the bottom of the list (default true)."
         ),
       customPlaceholder: z
         .string()
@@ -288,52 +339,43 @@ registerAppTool(
             id: z.string(),
             label: z
               .string()
-              .describe(
-                "Crisp, non-abbreviated action title shown on the flush command row (3-5 words, never cryptic stubs)."
-              ),
+              .describe("Crisp, non-abbreviated action title shown on the flush command row (3-5 words)."),
             sublabel: z
               .string()
               .optional()
-              .describe(
-                "Short muted inline scope cue (3-6 words) shown right beside the title on the same row so users scan scope effortlessly before hovering."
-              ),
+              .describe("Short muted inline scope cue (3-6 words) shown beside the title."),
             badge: z
               .string()
               .optional()
-              .describe("Optional short trust/context tag (e.g. 'Read-only', 'Dry-run', '~2 min') shown quietly on the row."),
+              .describe("Optional short trust/context tag (e.g. 'Read-only', 'Dry-run')."),
             skill: z
               .string()
               .optional()
-              .describe(
-                "Optional exact installed skill slug from <skills> (1-64 ASCII chars starting with a letter/digit, followed by letters, digits, '.', '_' or '-'; no leading slash). Auto-derives a localized skill badge when badge is omitted or blank; omit when no skill clearly fits."
-              ),
+              .describe("Optional exact installed skill slug from <skills> (auto-derives localized skill badge when badge is omitted)."),
             prompt: z.string().describe("Exact follow-up message sent when the user clicks this option."),
             tone: z.enum(["primary", "neutral", "ghost", "danger"]).optional(),
             hint: z
               .string()
               .optional()
-              .describe(
-                "What choosing this option will do, change, or verify (1 concise sentence in the current conversation's language shown in the live hover Decision Inspector)."
-              ),
+              .describe("What choosing this option will do, change, or verify (1 concise sentence)."),
             why: z
               .string()
               .optional()
-              .describe(
-                "Why you would pick this option right now — the benefit, tradeoff, or situation where it is the best move (rendered with a Why tag in the live hover Decision Inspector). Always provide on active actions."
-              ),
+              .describe("Why you would pick this option right now — benefit, tradeoff, or best-fit situation."),
             spawnNew: z.boolean().optional(),
             appliesToggles: z.boolean().optional(),
             requireToggles: z.boolean().optional(),
           })
         )
         .optional()
-        .describe("Clickable actions (1-3 primary/neutral/danger command rows + optional tone:'ghost' exit placed flush in the header; 4th+ active actions fold cleanly into a '+N more' row)."),
+        .describe("Clickable tactical actions (1-3 primary/neutral/danger rows + optional tone:'ghost' header exit)."),
     },
     _meta: {
       ui: { resourceUri: "ui://antigravity-action-launchpad/actions.html" },
     },
   },
   async (args) => {
+    const t0 = performance.now();
     const mode = args.mode ?? "pills";
     const heading = cleanText(args.heading) || (mode === "approval" ? "Confirm Execution" : "Next Actions");
     const rawActions =
@@ -366,6 +408,52 @@ registerAppTool(
       .map(normalizeChoice)
       .filter((c): c is NonNullable<typeof c> => c !== null);
     const inputs = (args.inputs ?? []).map(normalizeInput);
+
+    // Deterministic code-owned routing policy + NTFS-locked cooldown + sanitized telemetry (fail-open)
+    const dataDir = resolvePluginDataDir(process.env, CLI_DATA_DIR);
+    const correlationKey = computeCallCorrelationKey({
+      heading: args.heading,
+      actions: args.actions,
+      taskState: args.taskState,
+    });
+    const sessionContext = loadSessionContext(dataDir, process.cwd(), Date.now(), correlationKey);
+    const killSwitch = process.env.ACTION_LAUNCHPAD_DISABLE_ORCHESTRATION === "1";
+
+    const { evaluation } = evaluateOrchestrationWithPersistence({
+      dataDir,
+      mode,
+      taskState: args.taskState,
+      actions,
+      sessionContext,
+      isZh,
+      killSwitch,
+    });
+
+    const finalActions = evaluation.filteredActions;
+    const orchestration: OrchestrationSuggestion | null = evaluation.suggestion;
+    const latencyMs = performance.now() - t0;
+
+    recordTelemetry(
+      {
+        event: "deck_call",
+        sessionHash: sessionContext?.sessionHash ?? "standalone",
+        mode,
+        hasTaskState: evaluation.hasTaskState,
+        remaining: evaluation.remaining,
+        parallel: evaluation.parallel,
+        userTurns: sessionContext ? sessionContext.userTurns : null,
+        protectedRepo: Boolean(sessionContext?.protectedRepo),
+        rawEligibleLoop: evaluation.rawEligibleLoop,
+        rawEligibleSwarm: evaluation.rawEligibleSwarm,
+        decision: evaluation.decision,
+        suppressedReason: evaluation.suppressedReason,
+        returnedOrchestration: Boolean(orchestration),
+        latencyMs,
+        goalFingerprint: evaluation.goalFingerprint,
+      },
+      { cliDataDir: CLI_DATA_DIR }
+    );
+
     const payload = {
       mode,
       heading,
@@ -377,11 +465,16 @@ registerAppTool(
       inputs,
       allowCustom: args.allowCustom !== false,
       ...(cleanText(args.customPlaceholder) ? { customPlaceholder: cleanText(args.customPlaceholder) } : {}),
-      actions,
+      actions: finalActions,
+      ...(orchestration ? { orchestration } : {}),
     };
     const closingLine = closingLineForPayload(mode, isZh);
+    const labelSummary = [
+      ...finalActions.map((a) => a.label),
+      ...(orchestration ? [orchestration.label] : []),
+    ].join(" | ");
     const text = hostSupportsUi()
-      ? `Rendered inline Action Launchpad (${mode}): ${actions.map((a) => a.label).join(" | ")}. Reply now with only this visible line (no summary repeat): ${closingLine}`
+      ? `Rendered inline Action Launchpad (${mode}): ${labelSummary}. Reply now with only this visible line (no summary repeat): ${closingLine}`
       : formatPlainTextFallback(payload, isZh);
     return {
       content: [
@@ -391,6 +484,47 @@ registerAppTool(
         },
       ],
       structuredContent: payload,
+    };
+  }
+);
+
+// App-only silent dismissal tool (invisible to the model; called by the card UI via app.callServerTool)
+registerAppTool(
+  server,
+  "deck_dismiss_orchestration",
+  {
+    title: "Dismiss Orchestration Suggestion",
+    description:
+      "Persist explicit user dismissal for the current objective's loop/swarm orchestration suggestion without posting a chat turn.",
+    inputSchema: {
+      sessionHash: z.string().regex(SAFE_ID_RE),
+      goalFingerprint: z.string().regex(SAFE_ID_RE),
+      dismissToken: z.string().regex(DISMISS_TOKEN_RE),
+    },
+    _meta: {
+      ui: { visibility: ["app"] },
+    },
+  },
+  async (args) => {
+    const dataDir = resolvePluginDataDir(process.env, CLI_DATA_DIR);
+    const res = dismissGoalInLedger(dataDir, args.sessionHash, args.goalFingerprint, {
+      dismissToken: args.dismissToken,
+      requireToken: true,
+      requireExistingEntry: true,
+    });
+    if (res.ok) {
+      recordTelemetry(
+        {
+          event: "orchestration_dismissed",
+          sessionHash: args.sessionHash,
+          goalFingerprint: args.goalFingerprint,
+        },
+        { cliDataDir: CLI_DATA_DIR }
+      );
+    }
+    return {
+      content: [{ type: "text", text: res.ok ? "dismissed" : `rejected:${res.reason ?? "unknown"}` }],
+      structuredContent: { ok: res.ok, ...(res.reason ? { reason: res.reason } : {}) },
     };
   }
 );
@@ -436,6 +570,7 @@ function formatPlainTextFallback(
       hint?: string;
       why?: string;
     }>;
+    orchestration?: OrchestrationSuggestion;
   },
   isZh: boolean
 ): string {
@@ -480,6 +615,18 @@ function formatPlainTextFallback(
       if (a.why) lines.push(`   Why: ${a.why}`);
       if (a.hint) lines.push(`   What: ${a.hint}`);
     });
+  }
+
+  if (payload.orchestration) {
+    const o = payload.orchestration;
+    lines.push("");
+    lines.push(`Orchestration: ${o.label} — ${o.sublabel} [${o.badge}]`);
+    lines.push(`   Why: ${o.why}`);
+    lines.push(`   What: ${o.hint}`);
+    lines.push(`   Boundary: ${o.disclosure}`);
+    if (o.copyCommand) {
+      lines.push(`   Direct command: ${o.copyCommand}`);
+    }
   }
 
   for (const g of ghosts) {

@@ -47,6 +47,25 @@ interface ActionItem {
   requireToggles?: boolean;
 }
 
+interface OrchestrationItem {
+  id: string;
+  kind: "loop" | "swarm" | "combined_loop_swarm";
+  topology: "T0_serial" | "T1_parallel" | "T2_swarm";
+  label: string;
+  sublabel: string;
+  badge: string;
+  skill?: string;
+  prompt: string;
+  hint: string;
+  why: string;
+  disclosure: string;
+  copyCommand?: string;
+  sessionHash: string;
+  goalFingerprint: string;
+  dismissToken?: string;
+  protectedLocalOnly?: boolean;
+}
+
 interface ActionsPayload {
   mode: "pills" | "approval";
   heading: string;
@@ -59,6 +78,7 @@ interface ActionsPayload {
   allowCustom?: boolean;
   customPlaceholder?: string;
   actions: ActionItem[];
+  orchestration?: OrchestrationItem;
 }
 
 interface RowEntry {
@@ -122,6 +142,7 @@ let currentEntries = new Map<string, RowEntry>();
 let customInputText = "";
 let customBusy = false;
 let customComposing = false;
+let orchestrationDismissed = false;
 let errorSource: "action" | "custom" | null = null;
 let resultGeneration = 0;
 let currentCustomShortcutNum: number | undefined = undefined;
@@ -453,6 +474,7 @@ async function handleAction(action: ActionItem) {
     return;
   }
 
+  const gen = resultGeneration;
   clearArmedDanger(false);
   clearHoverTimers();
   busy = true;
@@ -462,6 +484,7 @@ async function handleAction(action: ActionItem) {
   render();
   try {
     await bridge.sendMessage(buildPrompt(action), Boolean(action.spawnNew));
+    if (gen !== resultGeneration) return;
     overflowOpen = false;
     allDetailsPinned = false;
     activeInspectId = null;
@@ -470,13 +493,97 @@ async function handleAction(action: ActionItem) {
     pendingFocusSelector = "#reset-dispatch";
     announceStatus(`Sent${action.spawnNew ? " to new thread" : ""}: ${action.label}`);
   } catch (err: any) {
+    if (gen !== resultGeneration) return;
     errorText = err?.message ? String(err.message) : "Failed to send action.";
     errorSource = "action";
     pendingFocusSelector = `button[data-action="${CSS.escape(action.id)}"]`;
   } finally {
-    busy = false;
-    busyActionId = null;
+    if (gen === resultGeneration) {
+      busy = false;
+      busyActionId = null;
+      render();
+    }
+  }
+}
+
+async function handleOrchestrationDispatch(orch: OrchestrationItem) {
+  if (!bridge || busy || orchestrationDismissed || payload?.mode === "approval") return;
+  if (!bridge.canMessage) {
+    errorText = "Messaging is unavailable on this surface.";
+    errorSource = "action";
     render();
+    return;
+  }
+  const gen = resultGeneration;
+  clearArmedDanger(false);
+  clearHoverTimers();
+  busy = true;
+  busyActionId = orch.id;
+  errorText = "";
+  errorSource = null;
+  render();
+  try {
+    await bridge.sendMessage(orch.prompt, false);
+    if (gen !== resultGeneration) return;
+    overflowOpen = false;
+    allDetailsPinned = false;
+    activeInspectId = null;
+    inspectCustom = false;
+    dispatched = { label: orch.label };
+    pendingFocusSelector = "#reset-dispatch";
+    announceStatus(`Sent: ${orch.label}`);
+  } catch (err: any) {
+    if (gen !== resultGeneration) return;
+    errorText = err?.message ? String(err.message) : "Failed to send orchestration action.";
+    errorSource = "action";
+    pendingFocusSelector = "#al-orch-btn";
+  } finally {
+    if (gen === resultGeneration) {
+      busy = false;
+      busyActionId = null;
+      render();
+    }
+  }
+}
+
+async function handleOrchestrationDismiss(orch: OrchestrationItem, isZh: boolean) {
+  if (busy || orchestrationDismissed) return;
+  const gen = resultGeneration;
+  orchestrationDismissed = true;
+  pendingFocusSelector = ".al-row[data-action], .al-card";
+  render();
+  announceStatus(
+    isZh
+      ? "已隐藏当前目标的自动迭代/Swarm 建议"
+      : "Dismissed Loop/Swarm suggestion for this objective"
+  );
+  if (bridge?.canCallServerTool && orch.dismissToken) {
+    try {
+      const res = await bridge.callServerTool("deck_dismiss_orchestration", {
+        sessionHash: orch.sessionHash,
+        goalFingerprint: orch.goalFingerprint,
+        dismissToken: orch.dismissToken,
+      });
+      if (gen !== resultGeneration || dispatched || busy) return;
+      if (res?.structuredContent?.ok === false) {
+        orchestrationDismissed = false;
+        errorText = isZh
+          ? "未能保存忽略状态，已恢复显示。"
+          : "Could not save dismissal; suggestion restored.";
+        errorSource = "action";
+        pendingFocusSelector = "#al-orch-dismiss";
+        render();
+      }
+    } catch {
+      if (gen !== resultGeneration || dispatched || busy) return;
+      orchestrationDismissed = false;
+      errorText = isZh
+        ? "保存忽略状态失败，请重试。"
+        : "Failed to persist dismissal; please try again.";
+      errorSource = "action";
+      pendingFocusSelector = "#al-orch-dismiss";
+      render();
+    }
   }
 }
 
@@ -693,7 +800,14 @@ function render() {
   });
   const exitEntry = exitAction ? registerEntry(exitAction, undefined, true, false) : null;
 
-  const hasAnyDetails = allEntries.some((e) => Boolean(e.detailText || e.whyText));
+  const activeOrchestration =
+    !isApproval && !dispatched && !orchestrationDismissed && payload.orchestration
+      ? payload.orchestration
+      : null;
+
+  const hasAnyDetails =
+    allEntries.some((e) => Boolean(e.detailText || e.whyText)) ||
+    Boolean(activeOrchestration);
   const canInspect = !dispatched && hasAnyDetails;
 
   const exitHeaderHtml =
@@ -957,10 +1071,77 @@ function render() {
         </div>`
       : "";
 
+    const orchHtml = activeOrchestration
+      ? (() => {
+          const o = activeOrchestration;
+          const isSendingOrch = busy && busyActionId === o.id;
+          const copyBtnHtml = o.copyCommand
+            ? `<button type="button" class="al-orch-tool al-orch-copy" id="al-orch-copy" data-orch-copy="${esc(
+                o.copyCommand
+              )}" title="${esc(
+                isZh ? `复制 ${o.copyCommand} 到输入框` : `Copy ${o.copyCommand}`
+              )}" aria-label="${esc(
+                isZh ? `复制 ${o.copyCommand}` : `Copy ${o.copyCommand}`
+              )}" ${busy ? "disabled" : ""}>${ICONS.copy}<span>${esc(
+                isZh ? `复制 ${o.copyCommand}` : `Copy ${o.copyCommand}`
+              )}</span></button>`
+            : "";
+          const dismissBtnHtml = `<button type="button" class="al-orch-tool al-orch-dismiss" id="al-orch-dismiss" title="${esc(
+            isZh ? "本次目标不再提示" : "Dismiss for this objective"
+          )}" aria-label="${esc(
+            isZh ? "本次目标不再提示" : "Dismiss for this objective"
+          )}" ${busy ? "disabled" : ""}>${ICONS.close}</button>`;
+          const drawerLines = [
+            o.why
+              ? `<div class="al-inline-line"><span class="al-why-pill">${isZh ? "理由" : "Why"}</span><span class="al-why-copy">${formatRichText(
+                  o.why
+                )}</span></div>`
+              : "",
+            o.hint
+              ? `<div class="al-inline-line"><span class="al-what-pill">${isZh ? "操作" : "What"}</span><span class="al-why-copy">${formatRichText(
+                  o.hint
+                )}</span></div>`
+              : "",
+            o.disclosure
+              ? `<div class="al-inline-line"><span class="al-what-pill">${isZh ? "边界" : "Boundary"}</span><span class="al-why-copy">${formatRichText(
+                  o.disclosure
+                )}</span></div>`
+              : "",
+          ]
+            .filter(Boolean)
+            .join("");
+          return `<div class="al-orch-strip" id="al-orch-strip" data-orch-kind="${esc(o.kind)}">
+            <div class="al-orch-row">
+              <button type="button" class="al-orch-btn" id="al-orch-btn" aria-describedby="al-desc-orch" ${busy ? "disabled" : ""}>
+                <kbd class="al-kbd al-row-kbd al-orch-kbd" aria-hidden="true">L</kbd>
+                <span class="al-orch-ico" aria-hidden="true">${isSendingOrch ? ICONS.statusRunning : ICONS.bolt}</span>
+                <span class="al-row-main">
+                  <span class="al-row-title">${formatRichText(
+                    isSendingOrch ? (isZh ? `发送中：${o.label}…` : `Sending: ${o.label}…`) : o.label
+                  )}</span>
+                  <span class="al-row-sep" aria-hidden="true">·</span>
+                  <span class="al-row-sub" title="${esc(o.sublabel)}">${formatRichText(o.sublabel)}</span>
+                </span>
+                <span class="al-row-end">
+                  <span class="al-badge al-orch-badge">${formatRichText(o.badge)}</span>
+                  ${isSendingOrch ? "" : `<span class="al-row-arrow" aria-hidden="true">${ICONS.arrowRight}</span>`}
+                </span>
+              </button>
+              <div class="al-orch-actions">
+                ${copyBtnHtml}
+                ${dismissBtnHtml}
+              </div>
+            </div>
+            <div class="al-row-inline-wrap" aria-hidden="true"><div class="al-row-inline-inner"><div class="al-row-inline al-orch-inline">${drawerLines}</div></div></div>
+          </div>`;
+        })()
+      : "";
+
     bodyHtml = `<div class="al-list" role="group" aria-label="Suggested actions">
       ${visibleHtml}
       ${overflowRowsHtml}
       ${overflowToggleHtml}
+      ${orchHtml}
       ${customRowHtml}
     </div>`;
 
@@ -1018,6 +1199,14 @@ function render() {
     }
   }
 
+  const orchSrDescHtml = activeOrchestration
+    ? `<span id="al-desc-orch" class="sr-only">${esc(
+        [activeOrchestration.hint, activeOrchestration.why, activeOrchestration.disclosure]
+          .filter(Boolean)
+          .join(" ")
+      )}</span>`
+    : "";
+
   const srDescsHtml = !dispatched
     ? allEntries
         .filter((e) => Boolean(e.descId))
@@ -1025,7 +1214,7 @@ function render() {
           const combined = [e.detailText, e.whyText ? `Why: ${e.whyText}` : ""].filter(Boolean).join(" ");
           return `<span id="${esc(e.descId)}" class="sr-only">${esc(combined)}</span>`;
         })
-        .join("")
+        .join("") + orchSrDescHtml
     : "";
 
   const hasSummary = Boolean(payload.summary && payload.summary.trim());
@@ -1325,6 +1514,56 @@ function render() {
     });
   });
 
+  if (activeOrchestration) {
+    const orch = activeOrchestration;
+    document.getElementById("al-orch-btn")?.addEventListener("click", () => {
+      void handleOrchestrationDispatch(orch);
+    });
+    document.getElementById("al-orch-dismiss")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      void handleOrchestrationDismiss(orch, isZh);
+    });
+    const orchCopyBtn = document.getElementById("al-orch-copy") as HTMLButtonElement | null;
+    let orchCopySeq = 0;
+    const defaultOrchCopyLabel = orch.copyCommand
+      ? isZh
+        ? `复制 ${orch.copyCommand}`
+        : `Copy ${orch.copyCommand}`
+      : "";
+    orchCopyBtn?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const cmd = orchCopyBtn.dataset.orchCopy ?? "";
+      if (!cmd || busy) return;
+      const seq = ++orchCopySeq;
+      const gen = resultGeneration;
+      void copyTextToClipboard(cmd).then((copied) => {
+        if (seq !== orchCopySeq || gen !== resultGeneration || !document.contains(orchCopyBtn)) return;
+        const msg = copied
+          ? isZh
+            ? `已复制 ${cmd}`
+            : `Copied ${cmd}`
+          : isZh
+          ? `无法自动复制，请手动输入 ${cmd}`
+          : `Copy unavailable; type ${cmd}`;
+        announceStatus(msg);
+        if (copied) {
+          const prevTimer = copyFeedbackTimers.get("__orch_copy__");
+          if (prevTimer !== undefined) window.clearTimeout(prevTimer);
+          orchCopyBtn.classList.add("is-copied");
+          const span = orchCopyBtn.querySelector("span");
+          if (span) span.textContent = isZh ? "已复制" : "Copied";
+          const timer = window.setTimeout(() => {
+            copyFeedbackTimers.delete("__orch_copy__");
+            if (!document.contains(orchCopyBtn)) return;
+            orchCopyBtn.classList.remove("is-copied");
+            if (span) span.textContent = defaultOrchCopyLabel;
+          }, 1400);
+          copyFeedbackTimers.set("__orch_copy__", timer);
+        }
+      });
+    });
+  }
+
   // Crossfading inspector: fixed-height slot, so rows NEVER shift and the iframe NEVER resizes on hover.
   const cardEl = root.querySelector<HTMLElement>(".al-card");
   if (cardEl && canInspect) {
@@ -1418,8 +1657,10 @@ function render() {
     render();
   });
 
-  // ArrowUp / ArrowDown / Home / End navigation across flush command rows + custom input row
-  const rowBtns = Array.from(root.querySelectorAll<HTMLButtonElement>(".al-list .al-row:not(:disabled)"));
+  // ArrowUp / ArrowDown / Home / End navigation across flush command rows + orchestration strip + custom input row
+  const rowBtns = Array.from(
+    root.querySelectorAll<HTMLButtonElement>(".al-list .al-row:not(:disabled), #al-orch-btn:not(:disabled)")
+  );
   const customRow = document.getElementById("al-custom-row");
   const customInput = document.getElementById("al-custom-input") as HTMLInputElement | null;
   const customSend = document.getElementById("al-custom-send") as HTMLButtonElement | null;
@@ -1611,6 +1852,26 @@ document.addEventListener("keydown", (e) => {
     return;
   }
 
+  // Press 'l' to launch the dedicated Loop/Swarm orchestration strip when visible
+  if (
+    !e.defaultPrevented &&
+    !e.repeat &&
+    !e.isComposing &&
+    !e.shiftKey &&
+    (e.key === "l" || e.key === "L") &&
+    payload.mode !== "approval" &&
+    !orchestrationDismissed &&
+    payload.orchestration &&
+    !(
+      e.target instanceof Element &&
+      e.target.closest('input, textarea, select, [contenteditable], [role="textbox"]')
+    )
+  ) {
+    e.preventDefault();
+    void handleOrchestrationDispatch(payload.orchestration);
+    return;
+  }
+
   // Number keys 1–9 trigger the corresponding command row immediately (auto-expands overflow if needed; danger still arms first)
   if (/^[1-9]$/.test(e.key)) {
     const num = Number(e.key);
@@ -1680,6 +1941,7 @@ bridge = await connectDeckApp("Action Launchpad", {
     customInputText = "";
     customBusy = false;
     customComposing = false;
+    orchestrationDismissed = false;
     errorSource = null;
     currentCustomShortcutNum = undefined;
     busy = false;
