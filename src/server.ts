@@ -18,10 +18,12 @@ import {
   loadSessionContext,
   OrchestrationSuggestion,
 } from "./routing-policy.ts";
+import { startWindowsHotkeyHelper } from "./hotkey-helper.ts";
 import { recordTelemetry, resolvePluginDataDir } from "./telemetry.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST_DIR = __dirname;
+const PLUGIN_ROOT = path.resolve(DIST_DIR, "..");
 
 function parseCliDataDir(argv: string[]): string | undefined {
   for (let i = 0; i < argv.length; i++) {
@@ -48,7 +50,7 @@ function readAppHtml(filename: string): string {
 
 const server = new McpServer({
   name: "antigravity-action-launchpad",
-  version: "1.1.0",
+  version: "1.2.0",
 });
 
 registerAppResource(
@@ -662,3 +664,16 @@ function formatPlainTextFallback(
 
 const transport = new StdioServerTransport();
 await server.connect(transport);
+
+const hotkeyDataDir = resolvePluginDataDir(process.env, CLI_DATA_DIR);
+const hotkeyHelper = startWindowsHotkeyHelper({
+  pluginRoot: PLUGIN_ROOT,
+  dataDir: hotkeyDataDir,
+});
+const stopHotkey = () => hotkeyHelper.stop();
+const prevOnClose = transport.onclose;
+transport.onclose = () => {
+  stopHotkey();
+  prevOnClose?.();
+};
+process.once("exit", stopHotkey);

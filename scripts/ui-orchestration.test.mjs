@@ -27,12 +27,15 @@ describe("ui-orchestration bundle & source-level behavioral guards", () => {
       "aria-describedby",
       "data-orch-kind",
       "data-orch-copy",
+      "al-unfocused",
     ]) {
       assert.ok(
         html.includes(token),
         `Expected built actions.html to contain ${token}`
       );
     }
+    assert.ok(actionsSrc.includes("syncCardFocusClass"));
+    assert.ok(actionsSrc.includes("Alt+L"));
   });
 
   it("2. enforces M7 keyboard, double-click copy, approval defense-in-depth, focus restore, and rollback guards", () => {

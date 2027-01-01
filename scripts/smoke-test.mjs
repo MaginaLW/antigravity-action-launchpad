@@ -16,6 +16,10 @@ const uiTransport = new StdioClientTransport({
     path.join(ROOT, "dist", "server.mjs"),
     `--data-dir=${smokeDataDir}`,
   ],
+  env: {
+    ...process.env,
+    ACTION_LAUNCHPAD_DISABLE_HOTKEY: "1",
+  },
 });
 
 const client = new Client(
@@ -408,6 +412,10 @@ const plainTransport = new StdioClientTransport({
     path.join(ROOT, "dist", "server.mjs"),
     `--data-dir=${smokeDataDir}`,
   ],
+  env: {
+    ...process.env,
+    ACTION_LAUNCHPAD_DISABLE_HOTKEY: "1",
+  },
 });
 const plainClient = new Client({ name: "deck-smoke-test-plain", version: "1.0.0" });
 await plainClient.connect(plainTransport);
