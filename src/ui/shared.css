@@ -1383,6 +1383,22 @@ body.inline-mode {
   border-color: color-mix(in srgb, var(--signal-primary) 42%, var(--bd));
   color: var(--signal-primary);
   background: color-mix(in srgb, var(--signal-primary) 10%, var(--bg-2));
+  transition: opacity var(--t-fast), border-color var(--t-fast), background-color var(--t-fast), color var(--t-fast);
+}
+
+/* Dim card-scoped keycaps when iframe focus is outside the card so users don't mistake bare 1-9 / L for global hotkeys */
+body.al-unfocused .al-row-kbd,
+body.al-unfocused .al-orch-kbd {
+  opacity: 0.34;
+  border-style: dashed;
+}
+
+body.al-unfocused .al-row:hover:not(:disabled) .al-row-kbd,
+body.al-unfocused .al-row.is-inspected:not(:disabled) .al-row-kbd,
+body.al-unfocused .al-orch-btn:hover:not(:disabled) .al-orch-kbd,
+body.al-unfocused .al-custom-row:hover .al-custom-kbd {
+  opacity: 0.92;
+  border-style: solid;
 }
 
 .al-orch-ico {

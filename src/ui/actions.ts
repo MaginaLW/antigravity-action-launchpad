@@ -99,6 +99,13 @@ const GENERIC_EXIT_RE = /^(done|wrap up|all set|dismiss|skip|close|cancel|stop|n
 const root = document.getElementById("root")!;
 document.body.classList.add("inline-mode");
 
+function syncCardFocusClass() {
+  document.body.classList.toggle("al-unfocused", !document.hasFocus());
+}
+syncCardFocusClass();
+window.addEventListener("focus", syncCardFocusClass);
+window.addEventListener("blur", syncCardFocusClass);
+
 // Persistent AT live region outside #root so replacing card innerHTML never drops announcements
 const liveRegion = document.createElement("div");
 liveRegion.id = "al-live";
@@ -1110,9 +1117,12 @@ function render() {
           ]
             .filter(Boolean)
             .join("");
+          const orchTitle = isZh
+            ? "点击启动，或聚焦卡片后按 L（Windows 热键启用时窗口内可用 Alt+L）"
+            : "Click to launch, or focus card and press L (Alt+L when Windows hotkey helper is active)";
           return `<div class="al-orch-strip" id="al-orch-strip" data-orch-kind="${esc(o.kind)}">
             <div class="al-orch-row">
-              <button type="button" class="al-orch-btn" id="al-orch-btn" aria-describedby="al-desc-orch" ${busy ? "disabled" : ""}>
+              <button type="button" class="al-orch-btn" id="al-orch-btn" title="${esc(orchTitle)}" aria-describedby="al-desc-orch" ${busy ? "disabled" : ""}>
                 <kbd class="al-kbd al-row-kbd al-orch-kbd" aria-hidden="true">L</kbd>
                 <span class="al-orch-ico" aria-hidden="true">${isSendingOrch ? ICONS.statusRunning : ICONS.bolt}</span>
                 <span class="al-row-main">
