@@ -79,6 +79,36 @@ const SKILL_SLUG_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/;
 const SAFE_ID_RE = /^[a-zA-Z0-9_-]{1,32}$/;
 const DISMISS_TOKEN_RE = /^[a-f0-9]{24}$/i;
 
+type ActionTone = "primary" | "neutral" | "ghost" | "danger";
+
+const ACTION_TONE_ALIASES = new Map<string, ActionTone>([
+  ["primary", "primary"],
+  ["neutral", "neutral"],
+  ["ghost", "ghost"],
+  ["danger", "danger"],
+  ["secondary", "neutral"],
+  ["default", "neutral"],
+  ["muted", "neutral"],
+  ["subtle", "ghost"],
+  ["destructive", "danger"],
+  ["warning", "danger"],
+]);
+
+// Server-side tolerance for non-canonical tone strings (and null/blank omission sentinels)
+// that reach the MCP server, while keeping the advertised JSON Schema strictly canonical.
+function coerceActionTone(raw: unknown): unknown {
+  if (raw === undefined || raw === null) return undefined;
+  if (typeof raw !== "string") return raw;
+  const key = raw.trim().toLowerCase();
+  if (!key) return undefined;
+  return ACTION_TONE_ALIASES.get(key) ?? "neutral";
+}
+
+const ActionToneSchema = z.preprocess(
+  coerceActionTone,
+  z.enum(["primary", "neutral", "ghost", "danger"]).optional()
+);
+
 function isChineseText(
   heading: string,
   actions: Array<{ label?: string; sublabel?: string }>
@@ -355,7 +385,7 @@ registerAppTool(
               .optional()
               .describe("Optional exact installed skill slug from <skills> (auto-derives localized skill badge when badge is omitted)."),
             prompt: z.string().describe("Exact follow-up message sent when the user clicks this option."),
-            tone: z.enum(["primary", "neutral", "ghost", "danger"]).optional(),
+            tone: ActionToneSchema,
             hint: z
               .string()
               .optional()

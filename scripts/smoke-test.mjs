@@ -58,6 +58,17 @@ if (deckTool._meta?.["com.google.antigravity/ui"]?.entrypoints) {
 if (!deckTool.inputSchema?.properties?.actions?.items?.properties?.skill) {
   throw new Error("deck_actions inputSchema is missing optional actions[].skill property");
 }
+const actionItemSchema = deckTool.inputSchema?.properties?.actions?.items;
+const toneEnum = actionItemSchema?.properties?.tone?.enum;
+if (
+  !Array.isArray(toneEnum) ||
+  toneEnum.join(",") !== "primary,neutral,ghost,danger"
+) {
+  throw new Error(`Unexpected actions[].tone enum in JSON Schema: ${JSON.stringify(toneEnum)}`);
+}
+if (Array.isArray(actionItemSchema?.required) && actionItemSchema.required.includes("tone")) {
+  throw new Error("actions[].tone must remain optional in generated JSON Schema");
+}
 if (!deckTool.inputSchema?.properties?.taskState?.properties?.remaining) {
   throw new Error("deck_actions inputSchema is missing taskState.remaining property");
 }
@@ -568,6 +579,73 @@ if (
   throw new Error(`Non-UI host orchestration fallback failed:\n${fallbackOrchText}`);
 }
 console.log("  OK non-UI host includes Orchestration + Direct command fallback");
+
+// Verify server-side actions[].tone alias coercion (prototype-safe Map lookup, canonical schema preserved)
+const coercedRes = await plainClient.callTool({
+  name: "deck_actions",
+  arguments: {
+    heading: "Tone Coercion Check",
+    actions: [
+      { id: "a1", label: "Run primary", prompt: "go", tone: "PRIMARY" },
+      { id: "a2", label: "Run secondary", prompt: "check", tone: "secondary" },
+      { id: "a3", label: "Run default", prompt: "inspect", tone: "default" },
+      { id: "a4", label: "Run destructive", prompt: "delete", tone: "destructive" },
+      { id: "a5", label: "Run subtle", prompt: "done", tone: "subtle" },
+      { id: "a6", label: "Run unknown", prompt: "other", tone: "custom-weird-tone" },
+      { id: "a7", label: "Run blank", prompt: "blank", tone: "" },
+      { id: "a8", label: "Run null", prompt: "null", tone: null },
+      { id: "a9", label: "Run constructor", prompt: "ctor", tone: "constructor" },
+      { id: "a10", label: "Run proto", prompt: "proto", tone: "__proto__" },
+      { id: "a11", label: "Run padded ctor", prompt: "ctor2", tone: " CONSTRUCTOR " },
+      { id: "a12", label: "Run toString", prompt: "tostr", tone: "toString" },
+    ],
+  },
+});
+if (coercedRes.isError) {
+  throw new Error(`Tone alias coercion unexpectedly failed: ${JSON.stringify(coercedRes)}`);
+}
+const coercedActions = coercedRes.structuredContent?.actions ?? [];
+const actualTones = coercedActions.map((a) => a.tone ?? null);
+const expectedTones = [
+  "primary",
+  "neutral",
+  "neutral",
+  "danger",
+  "ghost",
+  "neutral",
+  null,
+  null,
+  "neutral",
+  "neutral",
+  "neutral",
+  "neutral",
+];
+if (JSON.stringify(actualTones) !== JSON.stringify(expectedTones)) {
+  throw new Error(`Unexpected coerced tones: got ${JSON.stringify(actualTones)}, expected ${JSON.stringify(expectedTones)}`);
+}
+for (const badTone of [123, true, {}, []]) {
+  let errMsg = "";
+  try {
+    const badToneRes = await plainClient.callTool({
+      name: "deck_actions",
+      arguments: {
+        heading: "Bad Tone Type",
+        actions: [{ id: "bad", label: "Bad", prompt: "bad", tone: badTone }],
+      },
+    });
+    if (badToneRes.isError) {
+      errMsg = String(badToneRes.content?.[0]?.text ?? "");
+    }
+  } catch (err) {
+    errMsg = String(err?.message ?? err);
+  }
+  if (!errMsg || !/(?:-32602|Input validation error|Invalid arguments)/i.test(errMsg) || !errMsg.includes("tone")) {
+    throw new Error(
+      `Expected schema validation error mentioning tone for non-string tone=${JSON.stringify(badTone)}, got: ${errMsg || "no error"}`
+    );
+  }
+}
+console.log("  OK actions[].tone alias coercion is prototype-safe, accepts null/blank omission, and rejects non-string types");
 
 await plainClient.close();
 fs.rmSync(smokeDataDir, { recursive: true, force: true });
